@@ -497,7 +497,7 @@ fun DeviceListScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             ConsoleTopBar("Devices", "ANDROID DEVELOPER CONSOLE", actions = {
-                IconButton(onClick = { showInfoDialog = true }) { SvgIcon("info", "About Scropy") }
+                IconButton(onClick = { showInfoDialog = true }) { SvgIcon("info", "About Scrcpy") }
                 IconButton(onClick = onNewConnection) { SvgIcon("plus", "New connection") }
             })
         },
@@ -693,7 +693,7 @@ fun DeviceListScreen(
             AlertDialog(
                 onDismissRequest = { showInfoDialog = false },
                 icon = { SvgIcon("terminal", null, Modifier.size(32.dp), MaterialTheme.colorScheme.primary) },
-                title = { Text("Scropy Android") },
+                title = { Text("Scrcpy Android") },
                 text = {
                     Column(
                         Modifier.verticalScroll(rememberScrollState()),

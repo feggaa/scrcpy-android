@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Scropy</string>
+    <string name="app_name">Scrcpy</string>
     <string name="connect_title">Connect to Android Device</string>
     <string name="host_hint">Device IP Address (e.g. 192.168.1.5)</string>
     <string name="port_hint">ADB Port (default 5555)</string>

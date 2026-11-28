@@ -1,5 +1,10 @@
 package tech.devline.scropy_ui
 
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.util.Rational
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -30,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -69,7 +76,8 @@ class StreamActivity : ComponentActivity() {
     private var connectionJob: Job? = null
     private var decodeJob: Job? = null
     private var audioJob:  Job? = null
-    private var streamResumed = false
+    private var streamVisible = false
+    private var videoBounds: Rect? = null
 
     private var surface: Surface? = null
 
@@ -78,6 +86,7 @@ class StreamActivity : ComponentActivity() {
     private var errorText   = mutableStateOf<String?>(null)
     private var isConnected = mutableStateOf(false)
     private var videoAspectRatio = mutableFloatStateOf(9f / 16f)
+    private var pictureInPicture = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,6 +118,13 @@ class StreamActivity : ComponentActivity() {
                     errorText   = errorText.value,
                     isConnected = isConnected.value,
                     videoAspectRatio = videoAspectRatio.floatValue,
+                    pictureInPicture = pictureInPicture.value,
+                    onVideoBoundsChanged = { bounds ->
+                        if (!pictureInPicture.value && bounds != videoBounds) {
+                            videoBounds = bounds
+                            updatePictureInPictureParams()
+                        }
+                    },
                     onSurfaceReady      = { s ->
                         surface = s
                         if (isConnected.value) {
@@ -124,9 +140,14 @@ class StreamActivity : ComponentActivity() {
                     onSurfaceDestroyed  = {
                         surface = null
                         videoDecoder?.releaseCodec()
+                        updatePictureInPictureParams()
                     },
-                    onTouchEvent        = { ev, w, h -> controlSender?.sendTouchEvent(ev, w, h) },
-                    onScrollEvent       = { ev, w, h -> controlSender?.sendScrollEvent(ev, w, h) },
+                    onTouchEvent        = { ev, w, h ->
+                        if (!isInPictureInPictureMode) controlSender?.sendTouchEvent(ev, w, h)
+                    },
+                    onScrollEvent       = { ev, w, h ->
+                        if (!isInPictureInPictureMode) controlSender?.sendScrollEvent(ev, w, h)
+                    },
                     onDisconnect        = { disconnectAll(); finish() },
                 )
             }
@@ -175,7 +196,7 @@ class StreamActivity : ComponentActivity() {
 
                 if (sess.audioStream != null && info.audioCodec != 0) {
                     android.util.Log.i("StreamActivity", "Starting audio: codec=0x${info.audioCodec.toString(16)}")
-                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamResumed }
+                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamVisible }
                     audioPlayer = player
                     audioJob = launch(Dispatchers.IO) { player.start() }
                 } else {
@@ -188,6 +209,7 @@ class StreamActivity : ComponentActivity() {
                 errorText.value   = e.message ?: "Unknown error"
                 statusText.value  = "Failed"
                 isConnected.value = false
+                updatePictureInPictureParams()
             }
         }
     }
@@ -233,7 +255,7 @@ class StreamActivity : ComponentActivity() {
 
                 if (sess.audioStream != null && info.audioCodec != 0) {
                     android.util.Log.i("StreamActivity", "Starting audio (USB): codec=0x${info.audioCodec.toString(16)}")
-                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamResumed }
+                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamVisible }
                     audioPlayer = player
                     audioJob = launch(Dispatchers.IO) { player.start() }
                 } else {
@@ -246,12 +268,13 @@ class StreamActivity : ComponentActivity() {
                 errorText.value   = e.message ?: "USB connection error"
                 statusText.value  = "Failed"
                 isConnected.value = false
+                updatePictureInPictureParams()
             }
         }
     }
 
     private fun restoreVideoIfReady() {
-        if (!streamResumed || !isConnected.value) return
+        if (!streamVisible || !isConnected.value) return
         val target = surface?.takeIf { it.isValid } ?: return
         val decoder = videoDecoder ?: return
         try {
@@ -259,6 +282,7 @@ class StreamActivity : ComponentActivity() {
                 val sender = controlSender
                 lifecycleScope.launch(Dispatchers.IO) { sender?.sendResetVideo() }
             }
+            updatePictureInPictureParams()
         } catch (e: Exception) {
             android.util.Log.e("StreamActivity", "Unable to restore video", e)
             errorText.value = "Unable to restore video: ${e.message ?: "decoder error"}"
@@ -269,6 +293,8 @@ class StreamActivity : ComponentActivity() {
     }
 
     private fun disconnectAll() {
+        isConnected.value = false
+        updatePictureInPictureParams()
         connectionJob?.cancel()
         connectionJob = null
         decodeJob?.cancel()
@@ -284,16 +310,68 @@ class StreamActivity : ComponentActivity() {
         controlSender = null
     }
 
-    override fun onPause() {
-        streamResumed = false
+    private fun supportsPictureInPicture() =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun canEnterPictureInPicture() =
+        streamVisible && isConnected.value && surface?.isValid == true && !isFinishing && !isDestroyed
+
+    private fun pictureInPictureParams(): PictureInPictureParams {
+        val ratio = Rational((videoAspectRatio.floatValue * 10_000).roundToInt(), 10_000)
+            .coerceIn(Rational(100, 239), Rational(239, 100))
+        return PictureInPictureParams.Builder().apply {
+            setAspectRatio(ratio)
+            videoBounds?.takeUnless { it.isEmpty }?.let { setSourceRectHint(it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setAutoEnterEnabled(canEnterPictureInPicture())
+                setSeamlessResizeEnabled(true)
+            }
+        }.build()
+    }
+
+    private fun updatePictureInPictureParams() {
+        if (!supportsPictureInPicture() || isFinishing || isDestroyed) return
+        runCatching { setPictureInPictureParams(pictureInPictureParams()) }
+            .onFailure { android.util.Log.w("StreamActivity", "Unable to update picture-in-picture", it) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ handles Home gestures via auto-enter; older versions need an explicit request.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && supportsPictureInPicture() &&
+            canEnterPictureInPicture() && !isInPictureInPictureMode) {
+            runCatching { enterPictureInPictureMode(pictureInPictureParams()) }
+                .onFailure { android.util.Log.w("StreamActivity", "Picture-in-picture is unavailable", it) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pictureInPicture.value = isInPictureInPictureMode
+        if (streamVisible) {
+            restoreVideoIfReady()
+            audioPlayer?.resumeAudio()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        streamVisible = true
+        restoreVideoIfReady()
+        audioPlayer?.resumeAudio()
+    }
+
+    override fun onStop() {
+        // PiP pauses the activity but leaves it visible, so playback must stop here, not in onPause.
+        streamVisible = false
         videoDecoder?.releaseCodec()
         audioPlayer?.pauseAudio()
-        super.onPause()
+        updatePictureInPictureParams()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        streamResumed = true
         // Android may retain the surface across a pause, so surfaceCreated is not sufficient.
         restoreVideoIfReady()
         audioPlayer?.resumeAudio()
@@ -313,6 +391,8 @@ private fun StreamScreen(
     errorText: String?,
     isConnected: Boolean,
     videoAspectRatio: Float,
+    pictureInPicture: Boolean,
+    onVideoBoundsChanged: (Rect) -> Unit,
     onSurfaceReady:     (Surface) -> Unit,
     onSurfaceDestroyed: () -> Unit,
     onTouchEvent:  (MotionEvent, Int, Int) -> Unit,
@@ -330,7 +410,13 @@ private fun StreamScreen(
             Modifier.fillMaxWidth().aspectRatio(videoAspectRatio)
         }
         AndroidView(
-            modifier = videoModifier.align(Alignment.Center),
+            modifier = videoModifier.align(Alignment.Center).onGloballyPositioned { coordinates ->
+                val bounds = coordinates.boundsInWindow()
+                onVideoBoundsChanged(Rect(
+                    bounds.left.roundToInt(), bounds.top.roundToInt(),
+                    bounds.right.roundToInt(), bounds.bottom.roundToInt(),
+                ))
+            },
             factory  = { ctx ->
                 SurfaceView(ctx).apply {
                     layoutParams = FrameLayout.LayoutParams(
@@ -386,7 +472,7 @@ private fun StreamScreen(
             }
         }
 
-        if (isConnected) {
+        if (isConnected && !pictureInPicture) {
             if (controlsVisible) {
                 Surface(
                     modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding()

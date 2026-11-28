@@ -1,4 +1,4 @@
-# Scropy Android
+# Scrcpy Android
 
 An Android-to-Android scrcpy client. Control and mirror any Android device from another Android device via ADB over WiFi or USB OTG — no PC required.
 
@@ -18,6 +18,7 @@ An Android-to-Android scrcpy client. Control and mirror any Android device from 
 - **ADB over WiFi** — connect wirelessly using Android's Wireless Debugging (pairing code or direct IP)
 - **ADB over USB** — connect via USB OTG cable (no PC needed)
 - **Screen mirroring** — live stream the remote device's screen
+- **Picture-in-picture** — press Home during a connected stream to keep video and audio playing in Android's floating window
 - **Interactive terminal** — offline xterm.js emulator backed by a persistent ADB shell-v2 PTY, with ANSI colors, cursor control, scrollback, and interactive command input
 - **File Manager** — browse remote files, upload and download files, and view transfer history
 - **Device list** — save and manage multiple devices with screenshots and metadata
@@ -51,9 +52,9 @@ An Android-to-Android scrcpy client. Control and mirror any Android device from 
 1. Go to **Settings → Developer Options → Wireless Debugging**
 2. Enable it and note the IP address and port shown
 
-### 2. Connect from Scropy
+### 2. Connect from Scrcpy
 
-1. Open **Scropy** on your controller device
+1. Open **Scrcpy** on your controller device
 2. Tap **+ New** → **ADB over WiFi**
 3. Enter the IP and port (or use the pairing code flow for first-time setup)
 4. Tap **Connect** — the device is saved for future use
@@ -76,15 +77,15 @@ An Android-to-Android scrcpy client. Control and mirror any Android device from 
 
 ## Self-Connection (Samsung DeX & Desktop Mode)
 
-You can connect a device **to itself** — useful when running Scropy in Samsung DeX, desktop mode, or any large-screen / windowed Android environment.
+You can connect a device **to itself** — useful when running Scrcpy in Samsung DeX, desktop mode, or any large-screen / windowed Android environment.
 
 1. Enable **Wireless Debugging** on the device (Settings → Developer Options → Wireless Debugging)
 2. Note the IP and port shown (it will be `127.0.0.1` or the loopback address)
-3. Open **Scropy** on the same device
+3. Open **Scrcpy** on the same device
 4. Tap **+ New** → **ADB over WiFi** and enter `127.0.0.1` with the port shown
 5. Tap **Connect** — you can now mirror and control your own screen in a window
 
-> **Tip for Samsung DeX users:** Launch Scropy from the DeX desktop, connect to `127.0.0.1`, then stream your phone screen into a resizable DeX window — no second device needed.
+> **Tip for Samsung DeX users:** Launch Scrcpy from the DeX desktop, connect to `127.0.0.1`, then stream your phone screen into a resizable DeX window — no second device needed.
 
 ---
 
@@ -92,11 +93,11 @@ You can connect a device **to itself** — useful when running Scropy in Samsung
 
 Use the **Files** tab to upload a selected local file or download a remote file. Starting a transfer opens **Transfers** automatically; uploads and downloads belong to the connected workspace and continue when switching between Shell, Files, and Transfers. Keep the workspace open and connected until they finish; transfers are not resumable background jobs after leaving the workspace or restarting the app.
 
-Uploads use the file provider's display name, including its extension, rather than its document ID. If no usable name is supplied, Scropy generates a name and adds an extension from the reported MIME type when available. Transfers and directory listing encode remote paths as UTF-8 with byte-based protocol lengths, including Arabic and other non-ASCII filenames.
+Uploads use the file provider's display name, including its extension, rather than its document ID. If no usable name is supplied, Scrcpy generates a name and adds an extension from the reported MIME type when available. Transfers and directory listing encode remote paths as UTF-8 with byte-based protocol lengths, including Arabic and other non-ASCII filenames.
 
 Transfer progress is based on payload bytes written, with UI updates sampled about every 100 ms. Known-size transfers show bytes transferred, total size, and percentage; unknown-size transfers show the byte count with an indeterminate bar. Reaching 100% does not itself mean success: **Finishing…** remains visible while the transfer completes its final I/O and protocol response. Completed transfers display the actual byte count, and failures retain the last reported count.
 
-For each download, Android's **Save as** picker lets you choose a destination and edit the suggested filename. Available locations depend on your installed document providers and Android's storage restrictions; Downloads, other writable folders, and supported external or cloud storage can be offered. The transfer starts only after you confirm the destination; cancelling the picker does not create a transfer. Existing downloads in Scropy's app-specific folder are not moved.
+For each download, Android's **Save as** picker lets you choose a destination and edit the suggested filename. Available locations depend on your installed document providers and Android's storage restrictions; Downloads, other writable folders, and supported external or cloud storage can be offered. The transfer starts only after you confirm the destination; cancelling the picker does not create a transfer. Existing downloads in Scrcpy's app-specific folder are not moved.
 
 ## Interactive Terminal
 
@@ -104,7 +105,7 @@ The **Shell** tab opens one persistent remote shell rather than launching a new 
 
 - Type directly into the terminal using the on-screen or hardware keyboard. The scrollable extra-key row includes Esc, Tab, Enter, arrow keys, Ctrl+C/D/Z/L/R, Home/End, and Page Up/Down.
 - Use the **Terminal tools** menu to copy selected text, select all output, paste with a confirmation preview, adjust text size, or clear scrollback. Up to 5,000 lines of scrollback are retained; clearing scrollback does not restart the shell.
-- Interactive programs can use cursor movement and alternate-screen mode, but must already be installed on the **target device**. Scropy does not install Linux tools or change the permissions granted to the ADB shell.
+- Interactive programs can use cursor movement and alternate-screen mode, but must already be installed on the **target device**. Scrcpy does not install Linux tools or change the permissions granted to the ADB shell.
 - The shell closes on disconnect or when leaving the workspace. After `exit`, reconnect the workspace to open another shell. Sessions are not restored after process termination or device disconnection.
 - Keyboard controls become available once the remote PTY is ready. If startup takes longer than 30 seconds, the workspace reports whether the terminal page or remote shell failed to become ready; reconnect to retry.
 
@@ -116,7 +117,13 @@ The app uses a consistent dark developer-console theme, independent of the devic
 
 Both activities support resizing and rotation without recreating active sessions for these configuration changes. The stream viewport preserves the remote device's reported aspect ratio. Its control bar starts hidden; tap the floating controls button to reveal it and the close button to hide it again. The button starts at the top-right and can be dragged within the screen's safe area. Its position is retained while opening and hiding the bar during the session and adapts to rotation or window resizing; the expanded bar remains fixed at the top.
 
-When you temporarily switch to another app, video rendering and audio playback pause while the stream connection stays open. Returning restores the decoder on the retained or recreated surface and requests fresh video; it does not depend solely on Android recreating the surface. A lost connection or an app process terminated by Android still requires a new session.
+### Picture-in-picture and background playback
+
+During a connected **Stream**, press Home or use the Home gesture to enter Android's picture-in-picture (PiP) window. Video and audio continue while the small window is visible. Drag the window using Android's controls; tap it to reveal the system controls and expand back to the full stream, or close it to end the stream. Scrcpy's control bar and floating button are hidden in PiP, and touches are not forwarded to the remote device until you return to the full stream.
+
+PiP requires device support and permission in Android's **Settings → Apps → Special app access → Picture-in-picture → Scrcpy** (the path varies by device). Android 12 and newer use automatic Home-to-PiP transitions; Android 8–11 enter PiP when the user leaves the stream. Connecting and failed sessions do not enter PiP.
+
+When the stream is no longer visible, such as when PiP is unavailable or the screen is locked, video rendering and audio playback pause while the connection stays open. Returning restores the decoder on the retained or recreated surface and requests fresh video; it does not depend solely on Android recreating the surface. A lost connection or an app process terminated by Android still requires a new session.
 
 Interface icons are original SVG assets in `app/src/main/assets/icons`, rendered locally with AndroidSVG through the shared `SvgIcon` Compose component. They remain vector-based at different display densities and do not require a network connection. Shared colors, typography, and components live under `app/src/main/java/tech/devline/scropy_ui/ui`.
 
