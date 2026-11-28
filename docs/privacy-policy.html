@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Privacy policy for Scrcpy Android: device connections, screen and audio streaming, terminal sessions, file transfers, local storage, and your choices.">
+  <meta name="color-scheme" content="dark light">
+  <title>Privacy Policy · Scrcpy Android</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101719; color: #e4eeec; }
+    body { margin: 0; line-height: 1.7; }
+    main { max-width: 800px; margin: auto; padding: 48px 24px 64px; }
+    header { border-bottom: 1px solid #334743; padding-bottom: 24px; margin-bottom: 32px; }
+    h1, h2, h3 { line-height: 1.25; }
+    h1 { font-size: clamp(2rem, 6vw, 3rem); margin: 8px 0 16px; }
+    h2 { margin-top: 36px; font-size: 1.4rem; }
+    h3 { font-size: 1.1rem; margin-bottom: 8px; }
+    a { color: #77e4cd; overflow-wrap: anywhere; text-underline-offset: 3px; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    .brand { color: #77e4cd; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .muted { color: #b0c4bf; }
+    .summary { border-left: 3px solid #77e4cd; padding: 12px 20px; background: #182623; }
+    li { margin: 8px 0; }
+    code { overflow-wrap: anywhere; }
+    footer { border-top: 1px solid #334743; margin-top: 40px; padding-top: 20px; }
+    @media (prefers-color-scheme: light) {
+      :root { color-scheme: light; background: #f5faf8; color: #172c27; }
+      a, .brand { color: #096753; }
+      .muted { color: #4d655e; }
+      .summary { background: #e4f2ec; border-color: #096753; }
+    }
+    @media print {
+      :root { background: white; color: black; }
+      main { max-width: none; padding: 0; }
+      a, .brand, .muted { color: black; }
+      .summary { background: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">Scrcpy Android</div>
+    <h1>Privacy Policy</h1>
+    <p class="muted">Effective date: <time datetime="2026-11-28">November 28, 2026</time></p>
+    <p>This policy covers the Scrcpy Android app, previously named Scropy, developed by Rabi3 (GitHub: <a href="https://github.com/feggaa">feggaa</a>). Its Android package identifier is <code>tech.devline.scropy_ui</code>. This Android client is based on the scrcpy project and is not affiliated with or endorsed by Genymobile.</p>
+    <p>Privacy contact: <a href="mailto:laid.feggaa@gmail.com">laid.feggaa@gmail.com</a></p>
+  </header>
+
+  <section aria-labelledby="summary">
+    <h2 id="summary">At a glance</h2>
+    <div class="summary">
+      <p>Scrcpy connects Android devices that you control or are authorized to access. It sends screen, audio, terminal, control, and file data between your devices to provide the features you use. The app does not require a developer account, include advertising or analytics SDKs, or automatically upload session content or diagnostic logs to the developer.</p>
+      <p>Some information is stored on your device. Android backup, document providers you choose, and services you open separately may also process information, as explained below. We do not sell personal data or share it for cross-context behavioral advertising.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="data">
+    <h2 id="data">1. Information used by the app</h2>
+    <h3>Device connections and discovery</h3>
+    <p>The app uses device names, network addresses, ports, device model and Android version, and USB connection information to discover, pair with, remember, and connect to devices. Local network discovery and scanning communicate with devices on your network. ADB authentication keys are generated and saved in app-private storage; the public key is shared with the device you authorize. Wireless-debugging pairing details are used to establish the connection.</p>
+    <h3>Screen mirroring, audio, and remote control</h3>
+    <p>Screen images and, when supported and enabled for the session, audio from the connected device are transmitted to the controller device for playback. Touch and other control inputs are sent back to the connected device. This content can contain personal or sensitive information visible or audible on that device. Picture-in-picture continues playback while the floating window is visible. The app also captures and stores device preview screenshots for the saved-device list. Live video and audio are not automatically saved as recordings by the app.</p>
+    <h3>Terminal and clipboard</h3>
+    <p>Commands, typed input, and terminal output are exchanged with the connected device. Terminal scrollback is held for the active workspace. Copying selected terminal text writes it to the Android clipboard. Choosing Paste reads clipboard text and presents a confirmation before sending it to the remote shell. Commands may create files, history, logs, or other changes on the connected device, depending on the commands and programs you run.</p>
+    <h3>Files and transfers</h3>
+    <p>The file manager reads remote directory entries and file metadata. When you choose an upload or download, file contents, names, sizes, and paths are processed to transfer the selected files. Upload sources and download destinations are selected through Android document pickers. A cloud document provider you choose may upload or download files through its own service. Transfer details and progress are displayed in the connected workspace.</p>
+    <h3>Local diagnostics</h3>
+    <p>The app writes local diagnostic and crash information, including timestamps, Android version, technical errors, and stack traces, and uses Android system logging for connection and troubleshooting messages. Such messages may include device or connection details. These logs are not automatically sent to the developer.</p>
+  </section>
+
+  <section aria-labelledby="purpose">
+    <h2 id="purpose">2. Why this information is processed</h2>
+    <p>Information is processed to provide the connections and features you request, remember devices, authenticate ADB sessions, display previews, transfer files, and diagnose technical problems. Session content is not used by the developer for advertising, profiling, or model training. Only connect to devices you own or have explicit permission to access, and consider the privacy of people whose information may appear on those devices.</p>
+  </section>
+
+  <section aria-labelledby="sharing">
+    <h2 id="sharing">3. Where information goes</h2>
+    <ul>
+      <li><strong>Your connected devices:</strong> ADB traffic travels over the network connection or USB connection you configure. The app does not route sessions through a developer-operated relay or cloud-storage service.</li>
+      <li><strong>Android backup and device migration:</strong> Android backup is enabled in the app. Depending on your device, operating-system settings, and backup provider, app-private files and preferences, including device details, screenshots, logs, and authentication material, may be included in cloud backups or device-to-device transfers. The developer does not operate or receive those backups.</li>
+      <li><strong>Document providers:</strong> Storage and cloud services you select handle files according to their own privacy policies.</li>
+      <li><strong>Support email:</strong> If you email us, we receive your email address and whatever you include, and email providers process that correspondence. Do not send passwords, private ADB keys, or sensitive screen or terminal content. Support information is used to handle your request, not for marketing.</li>
+      <li><strong>External links:</strong> Opening GitHub or another external service takes you to that service, which operates under its own privacy policy.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="permissions">
+    <h2 id="permissions">4. Permissions and device access</h2>
+    <p>Internet and network-state access support network discovery and ADB connections. Android asks you to authorize access to a USB device when required. File access is granted through the system document picker rather than broad all-files access. Picture-in-picture is controlled through Android's special app-access settings. The app does not request the controller device's camera, microphone, contacts, or location permissions; streamed audio originates on the connected device through the remote session.</p>
+  </section>
+
+  <section aria-labelledby="retention">
+    <h2 id="retention">5. Retention and deletion</h2>
+    <ul>
+      <li>Saved device entries and preferences remain until you remove them or clear app storage. Removing a device entry does not necessarily delete its previously saved screenshot.</li>
+      <li>ADB keys, preview screenshots, and app-private diagnostic files can remain until app storage is cleared or the app is uninstalled. There is no automatic expiry period configured for those stored items.</li>
+      <li>Active terminal scrollback and the workspace's transfer list are not maintained as a developer-side history. Closing the workspace ends its session; remote command effects, remote shell history, and files can remain on the connected device.</li>
+      <li>To remove app-private data, use Android Settings → Apps → Scrcpy → Storage → Clear storage/data, or uninstall the app. This does not delete files saved to a chosen folder or cloud provider, clear the system clipboard, erase remote-device data, or necessarily remove existing backups. Manage those separately with the relevant device or provider.</li>
+      <li>To revoke the connection's authorization, use the target device's debugging settings to revoke USB debugging authorizations or forget the paired wireless-debugging device.</li>
+      <li>If you have sent support correspondence, contact us to request its deletion. We may retain information needed to resolve the request or satisfy applicable legal obligations; email-provider backups may have separate retention periods.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="security">
+    <h2 id="security">6. Protecting your information</h2>
+    <p>App-private storage and Android access controls help protect locally stored information. ADB requires authorization or pairing on the connected device. Transport protection depends on the ADB mode: paired wireless debugging uses TLS, while legacy ADB TCP connections may be unencrypted. Use trusted networks and devices, keep debugging disabled when not needed, and do not expose ADB ports to the public internet. No storage or transmission method can be guaranteed completely secure.</p>
+  </section>
+
+  <section aria-labelledby="rights">
+    <h2 id="rights">7. Your choices and privacy rights</h2>
+    <p>You can disconnect sessions, stop using individual features, disable PiP or backups in system settings, clear local app storage, and manage saved files and remote-device authorization. Depending on your jurisdiction, you may have rights to access, correct, delete, or obtain a copy of personal information, restrict or object to processing, or complain to a data-protection authority. Contact <a href="mailto:laid.feggaa@gmail.com">laid.feggaa@gmail.com</a> to make a request concerning information held by the developer. We may need proportionate verification before fulfilling a request. We cannot remotely access or erase information stored only on your devices or in your own provider accounts.</p>
+  </section>
+
+  <section aria-labelledby="children">
+    <h2 id="children">8. Children's privacy</h2>
+    <p>Scrcpy is a device-development and administration tool, not a service directed to children under 13. The developer does not knowingly solicit personal information from children under 13. If you believe a child has sent personal information to us, contact us so we can address it and delete it as appropriate.</p>
+  </section>
+
+  <section aria-labelledby="website">
+    <h2 id="website">9. This privacy-policy website</h2>
+    <p>This static page is hosted on GitHub Pages. It does not include analytics scripts, advertising, tracking pixels, third-party fonts, or application-set cookies. GitHub may process visitors' IP addresses and other request information to provide and secure its hosting service. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a>. This hosting activity is separate from the app's device-to-device sessions.</p>
+  </section>
+
+  <section aria-labelledby="changes">
+    <h2 id="changes">10. Changes and contact</h2>
+    <p>We may update this policy as the app or its data practices change. Updates will be posted on this page with a revised effective date. For privacy questions or requests, contact the app developer, Rabi3 (feggaa), at <a href="mailto:laid.feggaa@gmail.com">laid.feggaa@gmail.com</a>.</p>
+  </section>
+
+  <footer class="muted">Scrcpy Android · Privacy Policy · November 28, 2026</footer>
+</main>
+</body>
+</html>

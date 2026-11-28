@@ -153,6 +153,12 @@ The sync script copies xterm.js **6.0.0**, the fit addon **0.11.0**, their distr
 
 ---
 
+## Privacy Policy
+
+Read the [published privacy policy](https://feggaa.github.io/scrcpy-android/privacy-policy.html) or its [HTML source](docs/privacy-policy.html). Privacy contact: [laid.feggaa@gmail.com](mailto:laid.feggaa@gmail.com).
+
+The public site is served from the dedicated `gh-pages` branch, separately from the Android source branches. When changing `docs/privacy-policy.html`, also publish the updated file as `privacy-policy.html` on `gh-pages`; local edits alone do not update the live policy.
+
 ## Legal & Disclaimer
 
 This app is intended for **development and testing purposes only**.
