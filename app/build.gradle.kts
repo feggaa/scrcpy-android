@@ -25,6 +25,7 @@ tasks.named("preBuild") { dependsOn("copyScrcpyServer") }
 android {
     namespace = "tech.devline.scropy_ui"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "tech.devline.scropy_ui"
@@ -77,6 +78,11 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation(libs.androidx.graphics.path) {
+            because("Compose's native graphics-path library must support 16 KB memory pages")
+        }
+    }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
@@ -86,6 +92,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation("androidx.compose.material:material-icons-core")
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

@@ -65,7 +65,7 @@ import kotlinx.coroutines.sync.withPermit
 
 // --- Navigation model ---------------------------------------------------------
 
-enum class AppAction { STREAM, SHELL }
+enum class AppAction { STREAM, SHELL, FILES }
 
 data class SavedDevice(
     val id: String,
@@ -82,7 +82,7 @@ sealed class Screen {
     object ChooseTransport : Screen()
     object WifiConnect : Screen()
     object UsbConnect : Screen()
-    data class ShellTerminal(val conn: AdbConnection, val label: String) : Screen()
+    data class ShellTerminal(val conn: AdbConnection, val label: String, val initialTab: Int = 0) : Screen()
 }
 
 // --- Saved-device persistence -------------------------------------------------
@@ -396,16 +396,19 @@ fun AppNavHost(
             onBack = ::pop,
             onLaunchStream = { host, port -> onLaunchStream(host, port); popToRoot() },
             onOpenShell = { conn, label -> push(Screen.ShellTerminal(conn, label)) },
+            onOpenFiles = { conn, label -> push(Screen.ShellTerminal(conn, label, initialTab = 1)) },
         )
         Screen.UsbConnect -> UsbConnectScreen(
             onBack = ::pop,
             onLaunchUsbStream = { device -> onLaunchUsbStream(device); popToRoot() },
             onOpenShell = { conn, label -> push(Screen.ShellTerminal(conn, label)) },
+            onOpenFiles = { conn, label -> push(Screen.ShellTerminal(conn, label, initialTab = 1)) },
             onRequestUsbPermission = onRequestUsbPermission,
         )
         is Screen.ShellTerminal -> ShellTerminalScreen(
             conn = s.conn,
             label = s.label,
+            initialTab = s.initialTab,
             onDisconnect = { runCatching { s.conn.close() }; pop() },
         )
     }
@@ -713,6 +716,7 @@ fun WifiConnectScreen(
     onBack: () -> Unit,
     onLaunchStream: (host: String, port: Int) -> Unit,
     onOpenShell: (conn: AdbConnection, label: String) -> Unit,
+    onOpenFiles: (conn: AdbConnection, label: String) -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -776,6 +780,12 @@ fun WifiConnectScreen(
                     selected = action == AppAction.SHELL,
                     onClick = { action = AppAction.SHELL },
                     label = { Text("Shell") },
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                FilterChip(
+                    selected = action == AppAction.FILES,
+                    onClick = { action = AppAction.FILES },
+                    label = { Text("Files") },
                 )
             }
             Spacer(Modifier.height(20.dp))
@@ -986,6 +996,7 @@ fun WifiConnectScreen(
                                 when (action) {
                                     AppAction.STREAM -> { conn.close(); onLaunchStream(host.trim(), port) }
                                     AppAction.SHELL  -> onOpenShell(conn, model ?: host.trim())
+                                    AppAction.FILES  -> onOpenFiles(conn, model ?: host.trim())
                                 }
                             },
                             onFailure = { e -> connecting = false; status = "X ${e.message}"; showPair = true },
@@ -1069,6 +1080,7 @@ fun WifiConnectScreen(
                                             when (action) {
                                                 AppAction.STREAM -> { conn.close(); onLaunchStream(host.trim(), adbPort) }
                                                 AppAction.SHELL  -> onOpenShell(conn, model ?: host.trim())
+                                                AppAction.FILES  -> onOpenFiles(conn, model ?: host.trim())
                                             }
                                         },
                                         onFailure = { e -> pairing = false; status = "Paired OK, but connect failed: ${e.message}" },
@@ -1097,6 +1109,7 @@ fun UsbConnectScreen(
     onBack: () -> Unit,
     onLaunchUsbStream: (device: UsbDevice) -> Unit,
     onOpenShell: (conn: AdbConnection, label: String) -> Unit,
+    onOpenFiles: (conn: AdbConnection, label: String) -> Unit,
     onRequestUsbPermission: (device: UsbDevice, cb: (Boolean) -> Unit) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -1130,7 +1143,11 @@ fun UsbConnectScreen(
                 )
                 FilterChip(
                     selected = action == AppAction.SHELL, onClick = { action = AppAction.SHELL },
-                    label = { Text("Shell") },
+                    label = { Text("Shell") }, modifier = Modifier.padding(end = 8.dp),
+                )
+                FilterChip(
+                    selected = action == AppAction.FILES, onClick = { action = AppAction.FILES },
+                    label = { Text("Files") },
                 )
             }
             Spacer(Modifier.height(20.dp))
@@ -1188,6 +1205,7 @@ fun UsbConnectScreen(
                                                     when (action) {
                                                         AppAction.STREAM -> { conn.close(); onLaunchUsbStream(device) }
                                                         AppAction.SHELL  -> onOpenShell(conn, device.productName ?: "USB Device")
+                                                        AppAction.FILES  -> onOpenFiles(conn, device.productName ?: "USB Device")
                                                     }
                                                 },
                                                 onFailure = { e -> connectingDevice = null; status = "X ${e.message}" },
@@ -1214,16 +1232,25 @@ fun UsbConnectScreen(
     }
 }
 
-// --- Screen: Shell Terminal ---------------------------------------------------
+// --- Screen: Shell Terminal (with Files + Transfers tabs) --------------------
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShellTerminalScreen(
     conn: AdbConnection,
     label: String,
+    initialTab: Int = 0,
     onDisconnect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+
+    // ── Shared transfer state (owned here, shared with Files + Transfers tabs)
+    val transfers = remember { mutableStateListOf<TransferJob>() }
+
+    // ── Tab state ─────────────────────────────────────────────────────────
+    var selectedTab by remember { mutableStateOf(initialTab) }
+
+    // ── Shell state ───────────────────────────────────────────────────────
     val listState = rememberLazyListState()
     var command by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
@@ -1247,39 +1274,95 @@ fun ShellTerminalScreen(
             TopAppBar(
                 title = { Text(label) },
                 navigationIcon = { TextButton(onClick = onDisconnect) { Text("Disconnect") } },
-                actions = { TextButton(onClick = { outputLines.clear() }) { Text("Clear") } },
+                actions = {
+                    if (selectedTab == 0) {
+                        TextButton(onClick = { outputLines.clear() }) { Text("Clear") }
+                    }
+                },
             )
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().background(Color(0xFF1E1E1E)).padding(8.dp),
-            ) {
-                items(outputLines) { line ->
-                    Text(
-                        text = line,
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            color = if (line.startsWith("\$ ")) Color(0xFF4EC9B0) else Color(0xFFD4D4D4),
-                        ),
+
+            // ── Tab row ───────────────────────────────────────────────────
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick  = { selectedTab = 0 },
+                    text     = { Text("Shell") },
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick  = { selectedTab = 1 },
+                    text     = { Text("Files") },
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick  = { selectedTab = 2 },
+                    text     = {
+                        val active = transfers.count { it.status == TransferStatus.RUNNING }
+                        if (active > 0) Text("Transfers ($active)") else Text("Transfers")
+                    },
+                )
+            }
+
+            // ── Tab content ───────────────────────────────────────────────
+            when (selectedTab) {
+                0 -> {
+                    // Shell terminal
+                    LazyColumn(
+                        state    = listState,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .background(Color(0xFF1E1E1E))
+                            .padding(8.dp),
+                    ) {
+                        items(outputLines) { line ->
+                            Text(
+                                text  = line,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize   = 13.sp,
+                                    color      = if (line.startsWith("\$ ")) Color(0xFF4EC9B0)
+                                                 else Color(0xFFD4D4D4),
+                                ),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier          = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value         = command,
+                            onValueChange = { command = it },
+                            label         = { Text("Command") },
+                            placeholder   = { Text("e.g. ls /sdcard") },
+                            singleLine    = true,
+                            modifier      = Modifier.weight(1f),
+                            enabled       = !running,
+                            keyboardOptions  = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions  = KeyboardActions(onSend = { runCmd() }),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = ::runCmd, enabled = command.isNotBlank() && !running) { Text("Run") }
+                    }
+                }
+
+                1 -> {
+                    // Advanced file manager
+                    FileManagerTab(
+                        conn                = conn,
+                        transfers           = transfers,
+                        onSwitchToTransfers = { selectedTab = 2 },
                     )
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = command, onValueChange = { command = it },
-                    label = { Text("Command") }, placeholder = { Text("e.g. ls /sdcard") },
-                    singleLine = true, modifier = Modifier.weight(1f), enabled = !running,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { runCmd() }),
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = ::runCmd, enabled = command.isNotBlank() && !running) { Text("Run") }
+
+                2 -> {
+                    // Transfer history
+                    TransfersPanel(transfers = transfers)
+                }
             }
         }
     }

@@ -96,7 +96,9 @@ cd scrcpy-android
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Requires Android Studio Hedgehog or later, or Android SDK with build tools.
+Requires an Android Studio version compatible with Android Gradle Plugin 8.9.1, or JDK 17 and the Android SDK (API 36), plus CMake and Android NDK 28.2.13676358.
+
+The NDK version is pinned so native ADB pairing libraries are built with 16 KB page-size support. A dependency constraint selects AndroidX Graphics Path 1.1.0 or newer instead of Compose's older transitive native library. Keep both requirements when updating dependencies; suppressing Android's compatibility warning does not fix native library alignment.
 
 ---
 
