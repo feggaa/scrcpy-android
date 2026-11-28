@@ -35,20 +35,25 @@ class AdbSync(private val inp: InputStream, private val out: OutputStream) {
     /**
      * Push [data] bytes to [remotePath] on the device.
      * [mode] is the Unix file permission (e.g. 0o644).
+     * [onProgress] receives cumulative payload bytes written, on the calling thread.
      */
-    fun pushFile(data: ByteArray, remotePath: String, mode: Int = 0x1A4 /* 0644 */) {
-        val pathMode = "$remotePath,$mode"
-
-        writeId("SEND", pathMode.length)
-        out.write(pathMode.toByteArray(Charsets.UTF_8))
+    fun pushFile(
+        data: ByteArray,
+        remotePath: String,
+        mode: Int = 0x1A4 /* 0644 */,
+        onProgress: (Long) -> Unit = {},
+    ) {
+        writePathRequest("SEND", "$remotePath,$mode")
 
         var offset = 0
+        onProgress(0L)
         while (offset < data.size) {
             val end  = minOf(offset + CHUNK, data.size)
             val size = end - offset
             writeId("DATA", size)
             out.write(data, offset, size)
             offset = end
+            onProgress(offset.toLong())
         }
 
         writeId("DONE", (System.currentTimeMillis() / 1000).toInt())
@@ -62,18 +67,27 @@ class AdbSync(private val inp: InputStream, private val out: OutputStream) {
     /**
      * Stream [src] to [remotePath] on the device without loading the whole
      * file into memory. Suitable for large files.
+     * [onProgress] receives cumulative payload bytes written, on the calling thread.
      */
-    fun pushFileFrom(src: InputStream, remotePath: String, mode: Int = 0x1A4) {
-        val pathMode = "$remotePath,$mode"
-        writeId("SEND", pathMode.length)
-        out.write(pathMode.toByteArray(Charsets.UTF_8))
+    fun pushFileFrom(
+        src: InputStream,
+        remotePath: String,
+        mode: Int = 0x1A4,
+        onProgress: (Long) -> Unit = {},
+    ) {
+        writePathRequest("SEND", "$remotePath,$mode")
 
         val buf = ByteArray(CHUNK)
+        var transferred = 0L
+        onProgress(transferred)
         while (true) {
             val n = src.read(buf)
             if (n < 0) break
+            if (n == 0) continue
             writeId("DATA", n)
             out.write(buf, 0, n)
+            transferred += n
+            onProgress(transferred)
         }
 
         writeId("DONE", (System.currentTimeMillis() / 1000).toInt())
@@ -89,17 +103,23 @@ class AdbSync(private val inp: InputStream, private val out: OutputStream) {
     /**
      * Stream [remotePath] from the device into [dest] without buffering the
      * whole file in memory.
+     * [onProgress] receives cumulative bytes written to [dest], on the calling thread.
      */
-    fun pullFileTo(remotePath: String, dest: OutputStream) {
-        writeId("RECV", remotePath.length)
-        out.write(remotePath.toByteArray(Charsets.UTF_8))
+    fun pullFileTo(remotePath: String, dest: OutputStream, onProgress: (Long) -> Unit = {}) {
+        writePathRequest("RECV", remotePath)
         out.flush()
 
+        var transferred = 0L
+        onProgress(transferred)
         while (true) {
             val id  = String(readN(4), Charsets.UTF_8)
             val len = ByteBuffer.wrap(readN(4)).order(ByteOrder.LITTLE_ENDIAN).int
             when (id) {
-                "DATA" -> dest.write(readN(len))
+                "DATA" -> {
+                    dest.write(readN(len))
+                    transferred += len
+                    onProgress(transferred)
+                }
                 "DONE" -> break   // len = mtime — ignored
                 "FAIL" -> {
                     val msg = if (len > 0) String(readN(len), Charsets.UTF_8) else "unknown"
@@ -118,8 +138,7 @@ class AdbSync(private val inp: InputStream, private val out: OutputStream) {
      * "..").
      */
     fun listDir(remotePath: String): List<DirEntry> {
-        writeId("LIST", remotePath.length)
-        out.write(remotePath.toByteArray(Charsets.UTF_8))
+        writePathRequest("LIST", remotePath)
         out.flush()
 
         val entries = mutableListOf<DirEntry>()
@@ -157,6 +176,12 @@ class AdbSync(private val inp: InputStream, private val out: OutputStream) {
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────
+
+    private fun writePathRequest(id: String, path: String) {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        writeId(id, bytes.size)
+        out.write(bytes)
+    }
 
     private fun writeId(id: String, value: Int) {
         val buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)

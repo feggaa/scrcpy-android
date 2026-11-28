@@ -89,7 +89,7 @@ class AdbConnection private constructor(
     // ─── CNXN + Connection wait ─────────────────────────────────────────────
 
     private fun sendCnxn() {
-        val banner = "host::features=stat_v2,ls_v2,apex,abb,fixed_push_symlink_timestamp"
+        val banner = "host::features=shell_v2,stat_v2,ls_v2,apex,abb,fixed_push_symlink_timestamp"
         send(AdbProtocol.A_CNXN, AdbProtocol.A_VERSION, AdbProtocol.ADB_MAX_DATA,
              banner.toByteArray())
     }
@@ -112,6 +112,7 @@ class AdbConnection private constructor(
         } finally {
             alive.set(false)
             streams.values.forEach { it.onClose() }
+            streams.clear()
         }
     }
 
@@ -161,7 +162,12 @@ class AdbConnection private constructor(
 
             // ── Stream events ────────────────────────────────────────────
             AdbProtocol.A_OKAY -> {
-                val stream = streams[msg.arg1] ?: return
+                val stream = streams[msg.arg1]
+                if (stream == null) {
+                    // OPEN may have completed after its caller cancelled or timed out.
+                    send(AdbProtocol.A_CLSE, msg.arg1, msg.arg0)
+                    return
+                }
                 stream.remoteId = msg.arg0
                 stream.onOkay()
             }
@@ -178,22 +184,35 @@ class AdbConnection private constructor(
 
     // ─── Public API ─────────────────────────────────────────────────────────
 
-    fun open(service: String): AdbStream {
+    fun open(service: String): AdbStream = open(service) {}
+
+    internal fun open(service: String, onCreated: (AdbStream) -> Unit): AdbStream {
+        if (!alive.get()) throw IOException("ADB connection is closed")
         val localId = localIdGen.getAndIncrement()
         val stream  = AdbStream(localId)
 
         stream.writeToDevice   = { data -> send(AdbProtocol.A_WRTE, localId, stream.remoteId, data) }
         stream.sendOkay        = {        send(AdbProtocol.A_OKAY, localId, stream.remoteId)        }
         stream.onCloseCallback = {
-            streams.remove(localId)
-            send(AdbProtocol.A_CLSE, localId, stream.remoteId)
+            if (streams.remove(localId, stream)) {
+                send(AdbProtocol.A_CLSE, localId, stream.remoteId)
+            }
         }
 
         streams[localId] = stream
-        send(AdbProtocol.A_OPEN, localId, 0, (service + "\u0000").toByteArray())
-
-        stream.waitReady()
-        return stream
+        try {
+            onCreated(stream)
+            if (stream.isClosed()) throw IOException("ADB stream open cancelled")
+            send(AdbProtocol.A_OPEN, localId, 0, (service + "\u0000").toByteArray())
+            stream.waitReady()
+            return stream
+        } catch (e: Exception) {
+            // Remove first, even if notifying the peer fails or OPEN was interrupted.
+            val registered = streams.remove(localId, stream)
+            runCatching { stream.close() }
+            if (registered) runCatching { send(AdbProtocol.A_CLSE, localId, stream.remoteId) }
+            throw e
+        }
     }
 
     fun close() {
@@ -215,6 +234,7 @@ class AdbConnection private constructor(
             // Serialize all writes so header+data pairs never interleave
             // between threads (reader sending OKAY vs. writer sending WRTE).
             synchronized(writeLock) {
+                if (!alive.get()) throw IOException("ADB connection is closed")
                 if (!transport.write(hdr)) {
                     throw IOException("Transport write failed (header)")
                 }
@@ -227,6 +247,9 @@ class AdbConnection private constructor(
         } catch (e: IOException) {
             Log.e(TAG, "ADB write error", e)
             alive.set(false)
+            streams.values.forEach { it.onClose() }
+            streams.clear()
+            throw e
         }
     }
 }

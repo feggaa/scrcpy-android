@@ -10,29 +10,28 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,6 +41,9 @@ import tech.devline.scropy_ui.adb.AdbAuthHelper
 import tech.devline.scropy_ui.adb.AdbConnection
 import tech.devline.scropy_ui.adb.AdbPairing
 import tech.devline.scropy_ui.ui.theme.ScropyTheme
+import tech.devline.scropy_ui.ui.components.*
+import tech.devline.scropy_ui.terminal.TerminalPane
+import tech.devline.scropy_ui.terminal.rememberTerminalWorkspace
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
@@ -52,13 +54,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -313,7 +311,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         App.writeDiag("MainActivity.onCreate: started")
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
 
         val filter = IntentFilter(ACTION_USB_PERMISSION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -414,9 +415,69 @@ fun AppNavHost(
     }
 }
 
+@Composable
+private fun ConsolePage(
+    padding: PaddingValues,
+    spacing: androidx.compose.ui.unit.Dp = 12.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize()
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun ConsolePanel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActionSelector(action: AppAction, onAction: (AppAction) -> Unit) {
+    ConsoleSectionLabel("WORKSPACE")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppAction.values().forEach { item ->
+            val icon = when (item) {
+                AppAction.STREAM -> "screen"
+                AppAction.SHELL -> "terminal"
+                AppAction.FILES -> "folder"
+            }
+            FilterChip(
+                selected = action == item,
+                onClick = { onAction(item) },
+                leadingIcon = { SvgIcon(icon, null) },
+                label = { Text(item.name.lowercase().replaceFirstChar { it.uppercase() }) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionLabel(icon: String, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SvgIcon(icon, null)
+        Text(text)
+    }
+}
+
 // --- Screen: Device List ------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DeviceListScreen(
     prefs: android.content.SharedPreferences,
@@ -433,227 +494,223 @@ fun DeviceListScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("Devices") },
-                actions = { TextButton(onClick = onNewConnection) { Text("+ New") } },
-            )
-        }
+            ConsoleTopBar("Devices", "ANDROID DEVELOPER CONSOLE", actions = {
+                IconButton(onClick = { showInfoDialog = true }) { SvgIcon("info", "About Scropy") }
+                IconButton(onClick = onNewConnection) { SvgIcon("plus", "New connection") }
+            })
+        },
     ) { padding ->
-        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
-        if (devices.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "No saved devices yet.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (devices.isEmpty()) {
+                Column(
+                    Modifier.widthIn(max = 600.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ConsoleEmptyState(
+                        icon = "devices",
+                        title = "Your devices, one workspace",
+                        description = "Connect an Android device to mirror its screen, run shell commands, or browse files. Saved connections appear here.",
+                        action = {
+                            Button(onClick = onNewConnection) { ActionLabel("plus", "New connection") }
+                        },
                     )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onNewConnection) { Text("+ New Connection") }
+                    errorMsg?.let { ConsoleNotice(it, isError = true) }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 60.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(devices, key = { it.id }) { device ->
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(320.dp),
+                    modifier = Modifier.widthIn(max = 1240.dp).fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // Screenshot thumbnail — no padding, flush left edge
-                            val screenshotBitmap by produceState(
-                                initialValue = null as android.graphics.Bitmap?,
-                                device.screenshotPath,
+                            Column(Modifier.weight(1f)) {
+                                ConsoleSectionLabel("SAVED DEVICES")
+                                Text("${devices.size} ready to reconnect", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            FilledTonalButton(onClick = onNewConnection) { ActionLabel("plus", "Connect device") }
+                        }
+                    }
+                    items(devices, key = { it.id }) { device ->
+                        ElevatedCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
                             ) {
-                                value = withContext(Dispatchers.IO) {
-                                    device.screenshotPath?.let { path ->
-                                        runCatching {
-                                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                                            android.graphics.BitmapFactory.decodeFile(path, opts)
-                                        }.getOrNull()
+                                // Screenshot thumbnail — no padding, flush left edge
+                                val screenshotBitmap by produceState(
+                                    initialValue = null as android.graphics.Bitmap?,
+                                    device.screenshotPath,
+                                ) {
+                                    value = withContext(Dispatchers.IO) {
+                                        device.screenshotPath?.let { path ->
+                                            runCatching {
+                                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+                                                android.graphics.BitmapFactory.decodeFile(path, opts)
+                                            }.getOrNull()
+                                        }
                                     }
                                 }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .width(80.dp)
-                                    .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (screenshotBitmap != null) {
-                                    Image(
-                                        bitmap = screenshotBitmap!!.asImageBitmap(),
-                                        contentDescription = "Last screenshot",
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                        filterQuality = FilterQuality.None,
-                                    )
-                                } else {
-                                    Text("📱", style = MaterialTheme.typography.titleLarge)
+                                Box(
+                                    modifier = Modifier
+                                        .width(64.dp)
+                                        .fillMaxHeight()
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (screenshotBitmap != null) {
+                                        Image(
+                                            bitmap = screenshotBitmap!!.asImageBitmap(),
+                                            contentDescription = "Last screenshot",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                            filterQuality = FilterQuality.None,
+                                        )
+                                    } else {
+                                        SvgIcon("phone", "Device preview unavailable", Modifier.size(28.dp), MaterialTheme.colorScheme.primary)
+                                    }
                                 }
-                            }
-                            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(device.model ?: device.name, style = MaterialTheme.typography.titleSmall)
-                                        if (device.androidVersion != null) {
+                                Column(modifier = Modifier.weight(1f).padding(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(device.model ?: device.name, style = MaterialTheme.typography.titleSmall)
+                                            if (device.androidVersion != null) {
+                                                Text(
+                                                    "Android ${device.androidVersion}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
                                             Text(
-                                                "Android ${device.androidVersion}",
+                                                "${device.host}:${device.port}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Text(
-                                            "${device.host}:${device.port}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        IconButton(
+                                            onClick = { deleteDevice(prefs, device.id); devices = loadDevices(prefs) },
+                                            enabled = connectingId == null,
+                                        ) { SvgIcon("trash", "Remove ${device.model ?: device.name}") }
                                     }
-                                    TextButton(
-                                        onClick = { deleteDevice(prefs, device.id); devices = loadDevices(prefs) },
-                                        enabled = connectingId == null,
-                                    ) { Text("X") }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                if (connectingId == device.id) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Connecting...", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                } else {
-                                    Row(modifier = Modifier.fillMaxWidth()) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                if (connectingId != null) return@OutlinedButton
-                                                connectingId = device.id; errorMsg = null
-                                                scope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            AdbConnection.connectTcp(ctx as ComponentActivity, device.host, device.port)
-                                                        }
-                                                    }.fold(
-                                                        onSuccess = { conn ->
-                                                            // Refresh screenshot in background
-                                                            scope.launch {
-                                                                val (_, _, screenshot) = fetchDeviceMetadata(conn, ctx, device.id)
-                                                                if (screenshot != null) {
-                                                                    upsertDevice(prefs, device.copy(screenshotPath = screenshot))
-                                                                    devices = loadDevices(prefs)
-                                                                }
-                                                                conn.close()
+                                    Spacer(Modifier.height(8.dp))
+                                    if (connectingId == device.id) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Connecting...", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    } else {
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (connectingId != null) return@OutlinedButton
+                                                    connectingId = device.id; errorMsg = null
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                AdbConnection.connectTcp(ctx as ComponentActivity, device.host, device.port)
                                                             }
-                                                            connectingId = null; onLaunchStream(device.host, device.port)
-                                                        },
-                                                        onFailure = { connectingId = null; errorMsg = it.message ?: "Connection failed" },
-                                                    )
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f).padding(end = 4.dp),
-                                        ) { Text("Stream") }
-                                        OutlinedButton(
-                                            onClick = {
-                                                if (connectingId != null) return@OutlinedButton
-                                                connectingId = device.id; errorMsg = null
-                                                scope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            AdbConnection.connectTcp(ctx as ComponentActivity, device.host, device.port)
-                                                        }
-                                                    }.fold(
-                                                        onSuccess = { conn ->
-                                                            // Refresh screenshot then open shell
-                                                            scope.launch {
-                                                                val (_, _, screenshot) = fetchDeviceMetadata(conn, ctx, device.id)
-                                                                if (screenshot != null) {
-                                                                    upsertDevice(prefs, device.copy(screenshotPath = screenshot))
-                                                                    devices = loadDevices(prefs)
+                                                        }.fold(
+                                                            onSuccess = { conn ->
+                                                                // Refresh screenshot in background
+                                                                scope.launch {
+                                                                    val (_, _, screenshot) = fetchDeviceMetadata(conn, ctx, device.id)
+                                                                    if (screenshot != null) {
+                                                                        upsertDevice(prefs, device.copy(screenshotPath = screenshot))
+                                                                        devices = loadDevices(prefs)
+                                                                    }
+                                                                    conn.close()
                                                                 }
+                                                                connectingId = null; onLaunchStream(device.host, device.port)
+                                                            },
+                                                            onFailure = { connectingId = null; errorMsg = it.message ?: "Connection failed" },
+                                                        )
+                                                    }
+                                                },
+                                                enabled = connectingId == null,
+                                            ) { ActionLabel("screen", "Stream") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (connectingId != null) return@OutlinedButton
+                                                    connectingId = device.id; errorMsg = null
+                                                    scope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                AdbConnection.connectTcp(ctx as ComponentActivity, device.host, device.port)
                                                             }
-                                                            connectingId = null; onOpenShell(conn, device.model ?: device.name)
-                                                        },
-                                                        onFailure = { connectingId = null; errorMsg = it.message ?: "Connection failed" },
-                                                    )
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f).padding(start = 4.dp),
-                                        ) { Text("Shell") }
+                                                        }.fold(
+                                                            onSuccess = { conn ->
+                                                                // Refresh screenshot then open shell
+                                                                scope.launch {
+                                                                    val (_, _, screenshot) = fetchDeviceMetadata(conn, ctx, device.id)
+                                                                    if (screenshot != null) {
+                                                                        upsertDevice(prefs, device.copy(screenshotPath = screenshot))
+                                                                        devices = loadDevices(prefs)
+                                                                    }
+                                                                }
+                                                                connectingId = null; onOpenShell(conn, device.model ?: device.name)
+                                                            },
+                                                            onFailure = { connectingId = null; errorMsg = it.message ?: "Connection failed" },
+                                                        )
+                                                    }
+                                                },
+                                                enabled = connectingId == null,
+                                            ) { ActionLabel("terminal", "Shell") }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                errorMsg?.let { msg ->
-                    item {
-                        Text(
-                            msg,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
+                    errorMsg?.let { msg ->
+                        item(span = { GridItemSpan(maxLineSpan) }) { ConsoleNotice(msg, isError = true) }
                     }
                 }
             }
         }
 
-        TextButton(
-            onClick = { showInfoDialog = true },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp),
-        ) {
-            Text(
-                "About",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        } // end outer Box
-
         if (showInfoDialog) {
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-            val linkColor = MaterialTheme.colorScheme.primary
-            val bodyColor = MaterialTheme.colorScheme.onSurface
-            val annotated = buildAnnotatedString {
-                withStyle(SpanStyle(color = bodyColor)) { append("Developed by ") }
-                pushStringAnnotation(tag = "URL", annotation = "https://github.com/feggaa")
-                withStyle(SpanStyle(color = linkColor)) { append("Rabi3") }
-                pop()
-                withStyle(SpanStyle(color = bodyColor)) {
-                    append("\n\nThis is an Android client based on the open-source desktop scrcpy project, " +
-                        "reimagined for Android-to-Android usage.\n\n" +
-                        "This app is intended for development and testing purposes only. " +
-                        "You must own or have explicit authorization to access any device you connect to. " +
-                        "Unauthorized access to devices may violate laws. " +
-                        "The developer assumes no liability for misuse.")
-                }
-            }
             AlertDialog(
                 onDismissRequest = { showInfoDialog = false },
-                title = { Text("About Scropy Android") },
+                icon = { SvgIcon("terminal", null, Modifier.size(32.dp), MaterialTheme.colorScheme.primary) },
+                title = { Text("Scropy Android") },
                 text = {
-                    ClickableText(
-                        text = annotated,
-                        style = MaterialTheme.typography.bodyMedium,
-                        onClick = { offset ->
-                            annotated.getStringAnnotations("URL", offset, offset)
-                                .firstOrNull()?.let { uriHandler.openUri(it.item) }
-                        },
-                    )
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        ConsoleSectionLabel("ANDROID DEVELOPER CONSOLE")
+                        Text("An Android client based on the open-source desktop scrcpy project, reimagined for Android-to-Android usage.")
+                        OutlinedButton(onClick = { uriHandler.openUri("https://github.com/feggaa") }) {
+                            ActionLabel("external-link", "Developed by Rabi3")
+                        }
+                        HorizontalDivider()
+                        Text("For development and testing purposes only. You must own or have explicit authorization to access any device you connect to. Unauthorized access may violate laws. The developer assumes no liability for misuse.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showInfoDialog = false }) { Text("OK") }
+                    TextButton(onClick = { showInfoDialog = false }) { ActionLabel("check", "Got it") }
                 },
             )
         }
@@ -662,54 +719,60 @@ fun DeviceListScreen(
 
 // --- Screen: Choose Transport -------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChooseTransportScreen(onBack: () -> Unit, onWifi: () -> Unit, onUsb: () -> Unit) {
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("New Connection") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("< Back") } },
-            )
-        }
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = { ConsoleTopBar("New connection", "SELECT TRANSPORT", onBack = onBack) },
     ) { padding ->
-        Column(
-            modifier = Modifier.padding(padding).padding(24.dp).fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("How do you want to connect?", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(32.dp))
-            ElevatedCard(onClick = onWifi, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text("ADB over WiFi", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Connect wirelessly via IP address.\nRequires Wireless Debugging enabled.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        ConsolePage(padding) {
+            Text("Connect your workspace", style = MaterialTheme.typography.headlineSmall)
+            Text("Choose how to reach your Android device. Then open a screen, shell, or file session.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ConsoleSectionLabel("CONNECTION METHOD")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val cardWidth = if (maxWidth >= 600.dp) (maxWidth - 12.dp) / 2 else maxWidth
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TransportCard("wifi", "Wireless ADB", "Connect by IP address or discover devices on your local network.",
+                        "Wireless debugging required", Modifier.width(cardWidth), onWifi)
+                    TransportCard("usb", "USB direct", "Use a USB OTG cable for a direct connection to your device.",
+                        "USB debugging required", Modifier.width(cardWidth), onUsb)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            ElevatedCard(onClick = onUsb, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text("ADB over USB", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Connect via USB OTG cable.\nRequires USB Debugging enabled.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            ConsoleNotice("Enable debugging in your target device’s Developer options. Only connect to devices you own or are authorized to use.")
+        }
+    }
+}
+
+@Composable
+private fun TransportCard(
+    icon: String,
+    title: String,
+    description: String,
+    requirement: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    OutlinedCard(onClick = onClick, modifier = modifier) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    SvgIcon(icon, null, Modifier.padding(12.dp).size(24.dp), MaterialTheme.colorScheme.onPrimaryContainer)
                 }
+                Spacer(Modifier.weight(1f))
+                SvgIcon("arrow-right", null, tint = MaterialTheme.colorScheme.primary)
             }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(requirement, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
 
 // --- Screen: WiFi Connect -----------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WifiConnectScreen(
     prefs: android.content.SharedPreferences,
@@ -721,7 +784,6 @@ fun WifiConnectScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val scrollState = rememberScrollState()
 
     var host by remember { mutableStateOf(prefs.getString("last_host", "") ?: "") }
     var adbPortStr by remember { mutableStateOf(prefs.getString("last_adb_port", "") ?: "") }
@@ -752,62 +814,38 @@ fun WifiConnectScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("WiFi Connection") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("< Back") } },
-            )
-        }
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = { ConsoleTopBar("Wireless connection", "ADB / TCP", onBack = onBack) },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth()
-                .verticalScroll(scrollState),
-        ) {
-            Spacer(Modifier.height(12.dp))
-            Text("What do you want to do?", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            Row {
-                FilterChip(
-                    selected = action == AppAction.STREAM,
-                    onClick = { action = AppAction.STREAM },
-                    label = { Text("Stream") },
-                    modifier = Modifier.padding(end = 8.dp),
+        ConsolePage(padding, spacing = 0.dp) {
+            ConsolePanel {
+                ActionSelector(action) { action = it }
+                Spacer(Modifier.height(12.dp))
+                ConsoleSectionLabel("DEVICE ADDRESS")
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = host, onValueChange = { host = it },
+                    label = { Text("Device IP address") },
+                    placeholder = { Text("e.g. 192.168.1.65") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 )
-                FilterChip(
-                    selected = action == AppAction.SHELL,
-                    onClick = { action = AppAction.SHELL },
-                    label = { Text("Shell") },
-                    modifier = Modifier.padding(end = 8.dp),
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = adbPortStr, onValueChange = { adbPortStr = it.filter(Char::isDigit) },
+                    label = { Text("Connection port") },
+                    supportingText = { Text("Use the port shown under Wireless debugging, not the pairing port.") },
+                    placeholder = { Text("e.g. 38765") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 )
-                FilterChip(
-                    selected = action == AppAction.FILES,
-                    onClick = { action = AppAction.FILES },
-                    label = { Text("Files") },
-                )
+                Spacer(Modifier.height(12.dp))
+
             }
             Spacer(Modifier.height(20.dp))
-            OutlinedTextField(
-                value = host, onValueChange = { host = it },
-                label = { Text("Device IP address") },
-                placeholder = { Text("e.g. 192.168.1.65") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = adbPortStr, onValueChange = { adbPortStr = it.filter(Char::isDigit) },
-                label = { Text("ADB port (shown under Wireless debugging)") },
-                placeholder = { Text("e.g. 38765") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            )
-            Spacer(Modifier.height(12.dp))
-
-            // ── Network scan ────────────────────────────────────────────
+            ConsoleSectionLabel("NETWORK DISCOVERY")
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
                     focus.clearFocus()
@@ -838,7 +876,8 @@ fun WifiConnectScreen(
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(if (scanning || discovering) "Scanning..." else "Discover & scan network")
+                if (!scanning && !discovering) { SvgIcon("search", null); Spacer(Modifier.width(8.dp)) }
+                Text(if (scanning || discovering) "Scanning network..." else "Discover & scan network")
             }
 
             if ((scanning || discovering) && discoveredDevices.isEmpty() && scanResults.isEmpty()) {
@@ -865,7 +904,7 @@ fun WifiConnectScreen(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                discoveredDevices.forEach { device ->
+                discoveredDevices.toList().forEach { device ->
                     ElevatedCard(
                         onClick = {
                             host = device.host
@@ -876,12 +915,41 @@ fun WifiConnectScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text(device.name, style = MaterialTheme.typography.bodyMedium)
+                            ActionLabel("wifi", device.name)
                             Text(
                                 "${device.host}  \u00b7  port ${device.port}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                    }
+                }
+            }
+
+            if (scanResults.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                ConsoleSectionLabel("NETWORK HOSTS")
+                Spacer(Modifier.height(8.dp))
+                scanResults.forEach { result ->
+                    OutlinedCard(
+                        onClick = {
+                            host = result.host
+                            adbPortStr = result.port?.toString().orEmpty()
+                            portScanHost = if (result.port == null) result.host else null
+                            portScanResults = emptyList(); portScanDone = false
+                            scanResults = emptyList(); discoveredDevices.clear()
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SvgIcon(if (result.port != null) "phone" else "wifi", null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text(result.label ?: result.host, style = MaterialTheme.typography.titleSmall)
+                                Text(if (result.port != null) "${result.host}:${result.port} · ADB available" else "${result.host} · Select to find a port",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            SvgIcon("chevron-right", null)
                         }
                     }
                 }
@@ -958,7 +1026,7 @@ fun WifiConnectScreen(
             if (!scanning && scanResults.isEmpty() && host.isBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Tip: tap \"Scan\" to auto-discover ADB devices on your WiFi.",
+                    "Discover devices on your WiFi, or enter an address manually.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1007,94 +1075,98 @@ fun WifiConnectScreen(
                 enabled = !connecting && !pairing && host.isNotBlank() && adbPortStr.isNotBlank(),
             ) {
                 if (connecting) { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                Text(if (connecting) "Connecting..." else "Connect")
+                if (!connecting) { SvgIcon("arrow-right", null); Spacer(Modifier.width(8.dp)) }
+                Text(if (connecting) "Connecting..." else "Connect device")
             }
             status?.let { msg ->
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    msg,
-                    color = if (msg.startsWith("X")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
+                ConsoleNotice(
+                    message = msg.removePrefix("X "),
+                    isError = msg.startsWith("X") || msg.contains("failed", ignoreCase = true) || msg == "Permission denied",
                 )
             }
             if (showPair) {
                 Spacer(Modifier.height(20.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                Text("Device not paired yet", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "On device: Settings > Developer options > Wireless debugging\n> \"Pair device with pairing code\"",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = pairPortStr, onValueChange = { pairPortStr = it.filter(Char::isDigit) },
-                    label = { Text("Pairing port (shown on pairing dialog)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = pairCode, onValueChange = { pairCode = it.filter(Char::isDigit).take(6) },
-                    label = { Text("6-digit pairing code") },
-                    placeholder = { Text("e.g. 123456") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = {
-                        focus.clearFocus()
-                        val pairPort = pairPortStr.toIntOrNull() ?: return@Button
-                        val adbPort  = adbPortStr.toIntOrNull()  ?: return@Button
-                        if (host.isBlank() || pairCode.length != 6) return@Button
-                        runCatching { pendingConn?.close() }; pendingConn = null
-                        pairing = true; status = "Pairing..."
-                        scope.launch {
-                            val (priv, pub) = AdbAuthHelper.getOrCreateKeys(ctx as ComponentActivity)
-                            runCatching { AdbPairing.pair(host.trim(), pairPort, pairCode, priv, pub) }.fold(
-                                onSuccess = {
-                                    status = "Paired! Connecting..."
-                                    kotlinx.coroutines.delay(2000)
-                                    runCatching {
-                                        withContext(Dispatchers.IO) { AdbConnection.connectTcp(ctx, host.trim(), adbPort) }
-                                    }.fold(
-                                        onSuccess = { conn ->
-                                            pendingConn = conn
-                                            pairing = false; status = "Getting device info..."
-                                            val deviceId = UUID.randomUUID().toString()
-                                            val baseDevice = SavedDevice(deviceId, host.trim(), host.trim(), adbPort)
-                                            upsertDevice(prefs, baseDevice)
-                                            val (model, ver, screenshot) = fetchDeviceMetadata(conn, ctx, deviceId)
-                                            upsertDevice(prefs, baseDevice.copy(
-                                                name = model ?: host.trim(),
-                                                model = model,
-                                                androidVersion = ver,
-                                                screenshotPath = screenshot,
-                                            ))
-                                            status = null; showPair = true
-                                            pendingConn = null
-                                            when (action) {
-                                                AppAction.STREAM -> { conn.close(); onLaunchStream(host.trim(), adbPort) }
-                                                AppAction.SHELL  -> onOpenShell(conn, model ?: host.trim())
-                                                AppAction.FILES  -> onOpenFiles(conn, model ?: host.trim())
-                                            }
-                                        },
-                                        onFailure = { e -> pairing = false; status = "Paired OK, but connect failed: ${e.message}" },
-                                    )
-                                },
-                                onFailure = { e -> pairing = false; status = "X Pairing failed: ${e.message}" },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !pairing && !connecting && pairPortStr.isNotBlank() && pairCode.length == 6,
-                ) {
-                    if (pairing) { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                    Text(if (pairing) "Pairing..." else "Pair & Connect")
+                ConsolePanel {
+                    ConsoleSectionLabel("FIRST-TIME SETUP")
+                    Spacer(Modifier.height(8.dp))
+                    ActionLabel("check-circle", "Pair this device")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "On device: Settings > Developer options > Wireless debugging\n> \"Pair device with pairing code\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = pairPortStr, onValueChange = { pairPortStr = it.filter(Char::isDigit) },
+                        label = { Text("Pairing port") },
+                        supportingText = { Text("Shown in the target device’s pairing dialog.") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = pairCode, onValueChange = { pairCode = it.filter(Char::isDigit).take(6) },
+                        label = { Text("6-digit pairing code") },
+                        placeholder = { Text("e.g. 123456") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            focus.clearFocus()
+                            val pairPort = pairPortStr.toIntOrNull() ?: return@Button
+                            val adbPort  = adbPortStr.toIntOrNull()  ?: return@Button
+                            if (host.isBlank() || pairCode.length != 6) return@Button
+                            runCatching { pendingConn?.close() }; pendingConn = null
+                            pairing = true; status = "Pairing..."
+                            scope.launch {
+                                val (priv, pub) = AdbAuthHelper.getOrCreateKeys(ctx as ComponentActivity)
+                                runCatching { AdbPairing.pair(host.trim(), pairPort, pairCode, priv, pub) }.fold(
+                                    onSuccess = {
+                                        status = "Paired! Connecting..."
+                                        kotlinx.coroutines.delay(2000)
+                                        runCatching {
+                                            withContext(Dispatchers.IO) { AdbConnection.connectTcp(ctx, host.trim(), adbPort) }
+                                        }.fold(
+                                            onSuccess = { conn ->
+                                                pendingConn = conn
+                                                pairing = false; status = "Getting device info..."
+                                                val deviceId = UUID.randomUUID().toString()
+                                                val baseDevice = SavedDevice(deviceId, host.trim(), host.trim(), adbPort)
+                                                upsertDevice(prefs, baseDevice)
+                                                val (model, ver, screenshot) = fetchDeviceMetadata(conn, ctx, deviceId)
+                                                upsertDevice(prefs, baseDevice.copy(
+                                                    name = model ?: host.trim(),
+                                                    model = model,
+                                                    androidVersion = ver,
+                                                    screenshotPath = screenshot,
+                                                ))
+                                                status = null; showPair = true
+                                                pendingConn = null
+                                                when (action) {
+                                                    AppAction.STREAM -> { conn.close(); onLaunchStream(host.trim(), adbPort) }
+                                                    AppAction.SHELL  -> onOpenShell(conn, model ?: host.trim())
+                                                    AppAction.FILES  -> onOpenFiles(conn, model ?: host.trim())
+                                                }
+                                            },
+                                            onFailure = { e -> pairing = false; status = "Paired OK, but connect failed: ${e.message}" },
+                                        )
+                                    },
+                                    onFailure = { e -> pairing = false; status = "X Pairing failed: ${e.message}" },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !pairing && !connecting && pairPortStr.isNotBlank() && pairCode.length == 6,
+                    ) {
+                        if (pairing) { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                        if (!pairing) { SvgIcon("check-circle", null); Spacer(Modifier.width(8.dp)) }
+                        Text(if (pairing) "Pairing..." else "Pair & connect")
+                    }
                 }
             }
         }
@@ -1103,7 +1175,7 @@ fun WifiConnectScreen(
 
 // --- Screen: USB Connect ------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun UsbConnectScreen(
     onBack: () -> Unit,
@@ -1125,49 +1197,30 @@ fun UsbConnectScreen(
     LaunchedEffect(Unit) { devices = findAdbDevices(usbManager) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("USB Connection") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("< Back") } },
-            )
-        }
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = { ConsoleTopBar("USB connection", "ADB / USB OTG", onBack = onBack) },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).padding(horizontal = 24.dp).fillMaxSize()) {
-            Spacer(Modifier.height(12.dp))
-            Text("What do you want to do?", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            Row {
-                FilterChip(
-                    selected = action == AppAction.STREAM, onClick = { action = AppAction.STREAM },
-                    label = { Text("Stream") }, modifier = Modifier.padding(end = 8.dp),
-                )
-                FilterChip(
-                    selected = action == AppAction.SHELL, onClick = { action = AppAction.SHELL },
-                    label = { Text("Shell") }, modifier = Modifier.padding(end = 8.dp),
-                )
-                FilterChip(
-                    selected = action == AppAction.FILES, onClick = { action = AppAction.FILES },
-                    label = { Text("Files") },
-                )
-            }
-            Spacer(Modifier.height(20.dp))
+        ConsolePage(padding) {
+            ConsolePanel { ActionSelector(action) { action = it } }
+            ConsoleSectionLabel("ATTACHED DEVICES")
             OutlinedButton(
                 onClick = { devices = findAdbDevices(usbManager); status = null },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Scan USB Devices") }
+            ) { ActionLabel("refresh", "Scan USB devices") }
             Spacer(Modifier.height(16.dp))
             if (devices.isEmpty()) {
-                Text(
-                    "No ADB-capable USB devices found.\n\nMake sure:\n- USB debugging is enabled\n- Connected via OTG cable",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ConsoleEmptyState(
+                    icon = "usb",
+                    title = "Waiting for a USB device",
+                    description = "Connect an Android device using a USB OTG cable. Enable USB debugging in Developer options, then scan again.",
                 )
             } else {
                 devices.forEach { device ->
                     val hasPermission = usbManager.hasPermission(device)
                     ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(device.productName ?: "Unknown Device", style = MaterialTheme.typography.titleSmall)
+                            ActionLabel("phone", device.productName ?: "Unknown device")
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 "VID: 0x${device.vendorId.toString(16).uppercase()}  PID: 0x${device.productId.toString(16).uppercase()}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1183,7 +1236,7 @@ fun UsbConnectScreen(
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                ) { Text("Grant Permission") }
+                                ) { ActionLabel("check-circle", "Grant permission") }
                                 connectingDevice == device -> Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
@@ -1214,7 +1267,7 @@ fun UsbConnectScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = connectingDevice == null,
-                                ) { Text("Connect") }
+                                ) { ActionLabel("arrow-right", "Connect device") }
                             }
                         }
                     }
@@ -1222,10 +1275,9 @@ fun UsbConnectScreen(
             }
             status?.let { msg ->
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    msg,
-                    color = if (msg.startsWith("X")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.bodySmall,
+                ConsoleNotice(
+                    message = msg.removePrefix("X "),
+                    isError = msg.startsWith("X") || msg.contains("failed", ignoreCase = true) || msg == "Permission denied",
                 )
             }
         }
@@ -1234,7 +1286,7 @@ fun UsbConnectScreen(
 
 // --- Screen: Shell Terminal (with Files + Transfers tabs) --------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ShellTerminalScreen(
     conn: AdbConnection,
@@ -1242,119 +1294,60 @@ fun ShellTerminalScreen(
     initialTab: Int = 0,
     onDisconnect: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-
-    // ── Shared transfer state (owned here, shared with Files + Transfers tabs)
     val transfers = remember { mutableStateListOf<TransferJob>() }
-
-    // ── Tab state ─────────────────────────────────────────────────────────
+    val transferScope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf(initialTab) }
-
-    // ── Shell state ───────────────────────────────────────────────────────
-    val listState = rememberLazyListState()
-    var command by remember { mutableStateOf("") }
-    var running by remember { mutableStateOf(false) }
-    val outputLines = remember { mutableStateListOf("--- Connected to $label ---") }
-    val focus = LocalFocusManager.current
-
-    LaunchedEffect(outputLines.size) {
-        if (outputLines.isNotEmpty()) listState.animateScrollToItem(outputLines.size - 1)
-    }
-
-    fun runCmd() {
-        val cmd = command.trim()
-        if (cmd.isEmpty() || running) return
-        command = ""; focus.clearFocus(); running = true
-        outputLines.add("\$ $cmd")
-        scope.launch { executeShell(conn, cmd, outputLines); running = false }
-    }
+    val terminal = rememberTerminalWorkspace(conn)
 
     Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text(label) },
-                navigationIcon = { TextButton(onClick = onDisconnect) { Text("Disconnect") } },
-                actions = {
-                    if (selectedTab == 0) {
-                        TextButton(onClick = { outputLines.clear() }) { Text("Clear") }
-                    }
-                },
-            )
-        }
+            ConsoleTopBar(label, "CONNECTED WORKSPACE", actions = {
+                if (selectedTab == 0) {
+                    IconButton(onClick = terminal::clearScrollback) { SvgIcon("trash", "Clear terminal scrollback") }
+                }
+                IconButton(onClick = onDisconnect) { SvgIcon("disconnect", "Disconnect device") }
+            })
+        },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
 
             // ── Tab row ───────────────────────────────────────────────────
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick  = { selectedTab = 0 },
-                    text     = { Text("Shell") },
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick  = { selectedTab = 1 },
-                    text     = { Text("Files") },
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick  = { selectedTab = 2 },
-                    text     = {
-                        val active = transfers.count { it.status == TransferStatus.RUNNING }
-                        if (active > 0) Text("Transfers ($active)") else Text("Transfers")
-                    },
-                )
+            if (selectedTab != 0 || !WindowInsets.isImeVisible) {
+                TabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.surface) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick  = { selectedTab = 0 },
+                        text     = { Text("Shell", maxLines = 1) },
+                    )
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick  = { selectedTab = 1 },
+                        text     = { Text("Files", maxLines = 1) },
+                    )
+                    Tab(
+                        selected = selectedTab == 2,
+                        onClick  = { selectedTab = 2 },
+                        text     = {
+                            val active = transfers.count { it.status == TransferStatus.RUNNING }
+                            Text(if (active > 0) "Transfers ($active)" else "Transfers", maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        },
+                    )
+                }
+
             }
 
             // ── Tab content ───────────────────────────────────────────────
             when (selectedTab) {
-                0 -> {
-                    // Shell terminal
-                    LazyColumn(
-                        state    = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .background(Color(0xFF1E1E1E))
-                            .padding(8.dp),
-                    ) {
-                        items(outputLines) { line ->
-                            Text(
-                                text  = line,
-                                style = TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize   = 13.sp,
-                                    color      = if (line.startsWith("\$ ")) Color(0xFF4EC9B0)
-                                                 else Color(0xFFD4D4D4),
-                                ),
-                            )
-                        }
-                    }
-                    Row(
-                        modifier          = Modifier.fillMaxWidth().padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value         = command,
-                            onValueChange = { command = it },
-                            label         = { Text("Command") },
-                            placeholder   = { Text("e.g. ls /sdcard") },
-                            singleLine    = true,
-                            modifier      = Modifier.weight(1f),
-                            enabled       = !running,
-                            keyboardOptions  = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions  = KeyboardActions(onSend = { runCmd() }),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = ::runCmd, enabled = command.isNotBlank() && !running) { Text("Run") }
-                    }
-                }
+                0 -> TerminalPane(terminal, Modifier.weight(1f))
 
                 1 -> {
                     // Advanced file manager
                     FileManagerTab(
                         conn                = conn,
                         transfers           = transfers,
+                        transferScope       = transferScope,
                         onSwitchToTransfers = { selectedTab = 2 },
                     )
                 }
@@ -1368,35 +1361,3 @@ fun ShellTerminalScreen(
     }
 }
 
-// --- Shell execution ----------------------------------------------------------
-
-private suspend fun executeShell(
-    conn: AdbConnection,
-    cmd: String,
-    output: MutableList<String>,
-) = withContext(Dispatchers.IO) {
-    try {
-        val stream = conn.open("shell:$cmd")
-        val buf = ByteArray(4096)
-        val sb = StringBuilder()
-        while (true) {
-            val n = stream.inputStream.read(buf)
-            if (n < 0) break
-            sb.append(String(buf, 0, n, Charsets.UTF_8))
-            while (true) {
-                val idx = sb.indexOf('\n')
-                if (idx < 0) break
-                val line = sb.substring(0, idx).trimEnd('\r')
-                withContext(Dispatchers.Main) { output.add(line) }
-                sb.delete(0, idx + 1)
-            }
-        }
-        if (sb.isNotEmpty()) {
-            val remaining = sb.toString().trimEnd('\r', '\n')
-            if (remaining.isNotEmpty()) withContext(Dispatchers.Main) { output.add(remaining) }
-        }
-        stream.close()
-    } catch (e: Exception) {
-        withContext(Dispatchers.Main) { output.add("[error] ${e.message}") }
-    }
-}

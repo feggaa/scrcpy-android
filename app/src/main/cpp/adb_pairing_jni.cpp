@@ -710,7 +710,7 @@ static std::string do_tls_connect(const char* host, int port,
     // 4. Try STLS upgrade path first (standard ADB wireless debugging protocol)
     //    Send CNXN with TLS-capable version, expect CNXN+STLS back
     LOGI("Attempting STLS upgrade path...");
-    const char* banner = "host::features=stat_v2,ls_v2,apex,abb,fixed_push_symlink_timestamp";
+    const char* banner = "host::features=shell_v2,stat_v2,ls_v2,apex,abb,fixed_push_symlink_timestamp";
     if (!write_adb_msg(fd, A_CNXN, ADB_VERSION_TLS, ADB_MAX_DATA,
                        (const uint8_t*)banner, strlen(banner))) {
         close(fd); EVP_PKEY_free(pkey); X509_free(cert);

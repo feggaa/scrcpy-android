@@ -3,8 +3,6 @@ package tech.devline.scropy_ui.adb
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -18,9 +16,44 @@ class AdbStream internal constructor(val localId: Int) {
 
     @Volatile internal var remoteId: Int = 0
 
-    private val pipeOut  = PipedOutputStream()
-    /** Read device→app data from this stream. */
-    val inputStream: InputStream = PipedInputStream(pipeOut, 256 * 1024)
+    private val readLock = Object()
+    private var pendingData: ByteArray? = null
+    private var pendingOffset = 0
+
+    /** Read device→app data. ACK only consumed packets, never block the ADB dispatcher. */
+    val inputStream: InputStream = object : InputStream() {
+        override fun read(): Int {
+            val byte = ByteArray(1)
+            return if (read(byte, 0, 1) < 0) -1 else byte[0].toInt() and 0xff
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (off < 0 || len < 0 || off > b.size - len) throw IndexOutOfBoundsException()
+            if (len == 0) return 0
+            var acknowledge = false
+            val count = synchronized(readLock) {
+                while (pendingData == null && !closed) readLock.wait()
+                val data = pendingData ?: return -1
+                val size = minOf(len, data.size - pendingOffset)
+                data.copyInto(b, off, pendingOffset, pendingOffset + size)
+                pendingOffset += size
+                if (pendingOffset == data.size) {
+                    pendingData = null
+                    pendingOffset = 0
+                    acknowledge = true
+                }
+                size
+            }
+            if (acknowledge && !closed) sendOkay()
+            return count
+        }
+
+        override fun available(): Int = synchronized(readLock) {
+            (pendingData?.size ?: 0) - pendingOffset
+        }
+
+        override fun close() = this@AdbStream.close()
+    }
 
     companion object {
         // ADB max payload per WRTE message (safe for all devices).
@@ -57,22 +90,33 @@ class AdbStream internal constructor(val localId: Int) {
     // ─── Called by AdbConnection dispatcher ──────────────────────────────
 
     internal fun onData(data: ByteArray) {
-        try {
-            pipeOut.write(data)
-            pipeOut.flush()
-            sendOkay()
-        } catch (_: IOException) { close() }
+        if (data.isEmpty()) {
+            if (!closed) sendOkay()
+            return
+        }
+        synchronized(readLock) {
+            if (closed) return
+            // Standard ADB allows only one unacknowledged WRTE per stream.
+            if (pendingData != null) throw IOException("ADB peer sent data before acknowledgement")
+            pendingData = data
+            readLock.notifyAll()
+        }
     }
 
     internal fun onOkay() {
+        if (closed) return
         readyLatch.countDown()
         writeLock.release()
     }
 
     internal fun onClose() {
-        readyLatch.countDown()  // unblock waitReady if stream was rejected
-        closed = true
-        runCatching { pipeOut.close() }
+        synchronized(readLock) {
+            if (closed) return
+            closed = true
+            readLock.notifyAll()
+        }
+        readyLatch.countDown()
+        writeLock.release()
     }
 
     // ─── Public API ────────────────────────────────────────────────────────
@@ -93,17 +137,24 @@ class AdbStream internal constructor(val localId: Int) {
             val chunk = if (offset == 0 && end == data.size) data else data.copyOfRange(offset, end)
             if (!writeLock.tryAcquire(5, TimeUnit.SECONDS))
                 throw IOException("ADB WRTE timed out waiting for OKAY")
+            if (closed) throw IOException("Stream closed")
             writeToDevice(chunk)
             offset = end
         }
     }
 
     fun close() {
-        if (!closed) {
+        val notifyPeer = synchronized(readLock) {
+            val wasOpen = !closed
             closed = true
-            onCloseCallback()
-            runCatching { pipeOut.close() }
+            pendingData = null
+            pendingOffset = 0
+            readLock.notifyAll()
+            wasOpen
         }
+        readyLatch.countDown()
+        writeLock.release()
+        if (notifyPeer) onCloseCallback()
     }
 
     fun isClosed() = closed

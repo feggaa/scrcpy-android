@@ -16,15 +16,26 @@ import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -34,6 +45,12 @@ import tech.devline.scropy_ui.scrcpy.ControlSender
 import tech.devline.scropy_ui.scrcpy.ScrcpySession
 import tech.devline.scropy_ui.scrcpy.VideoDecoder
 import tech.devline.scropy_ui.ui.theme.ScropyTheme
+import tech.devline.scropy_ui.ui.components.ConsoleEmptyState
+import tech.devline.scropy_ui.ui.components.ConsoleNotice
+import tech.devline.scropy_ui.ui.components.ConsoleSectionLabel
+import tech.devline.scropy_ui.ui.components.SvgIcon
+import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.roundToInt
 
 class StreamActivity : ComponentActivity() {
 
@@ -49,15 +66,18 @@ class StreamActivity : ComponentActivity() {
     private var videoDecoder: VideoDecoder? = null
     private var audioPlayer:  AudioPlayer?  = null
     private var controlSender: ControlSender? = null
+    private var connectionJob: Job? = null
     private var decodeJob: Job? = null
     private var audioJob:  Job? = null
+    private var streamResumed = false
 
-    @Volatile private var surface: Surface? = null
+    private var surface: Surface? = null
 
     // ─── UI state ─────────────────────────────────────────────────────────────
     private var statusText  = mutableStateOf("Connecting…")
     private var errorText   = mutableStateOf<String?>(null)
     private var isConnected = mutableStateOf(false)
+    private var videoAspectRatio = mutableFloatStateOf(9f / 16f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,13 +108,11 @@ class StreamActivity : ComponentActivity() {
                     statusText  = statusText.value,
                     errorText   = errorText.value,
                     isConnected = isConnected.value,
+                    videoAspectRatio = videoAspectRatio.floatValue,
                     onSurfaceReady      = { s ->
                         surface = s
                         if (isConnected.value) {
-                            // Returning from background — restart codec with new surface
-                            videoDecoder?.restartCodec(s)
-                            // Request a new keyframe so the decoder can render immediately
-                            controlSender?.sendResetVideo()
+                            restoreVideoIfReady()
                         } else {
                             if (usbDevice != null) {
                                 connectUsbIfReady(usbDevice)
@@ -103,7 +121,10 @@ class StreamActivity : ComponentActivity() {
                             }
                         }
                     },
-                    onSurfaceDestroyed  = { surface = null },
+                    onSurfaceDestroyed  = {
+                        surface = null
+                        videoDecoder?.releaseCodec()
+                    },
                     onTouchEvent        = { ev, w, h -> controlSender?.sendTouchEvent(ev, w, h) },
                     onScrollEvent       = { ev, w, h -> controlSender?.sendScrollEvent(ev, w, h) },
                     onDisconnect        = { disconnectAll(); finish() },
@@ -115,8 +136,8 @@ class StreamActivity : ComponentActivity() {
     // ─── Connection lifecycle ─────────────────────────────────────────────────
 
     private fun connectIfReady(host: String, port: Int) {
-        if (surface == null) return
-        lifecycleScope.launch {
+        if (surface == null || isConnected.value || connectionJob?.isActive == true) return
+        connectionJob = lifecycleScope.launch {
             try {
                 statusText.value  = "Connecting to $host:$port …"
                 adbConn = AdbConnection.connectTcp(this@StreamActivity, host, port)
@@ -143,23 +164,26 @@ class StreamActivity : ComponentActivity() {
                     height  = info.height,
                 )
 
+                videoAspectRatio.floatValue = info.width.toFloat().coerceAtLeast(1f) / info.height.coerceAtLeast(1)
                 statusText.value  = "Streaming ${info.name}"
                 isConnected.value = true
 
-                decodeJob = launch(Dispatchers.IO) {
-                    val s = surface ?: return@launch
-                    videoDecoder!!.start(s)
-                }
+                val decoder = checkNotNull(videoDecoder)
+                decodeJob = launch(Dispatchers.IO) { decoder.start() }
+                restoreVideoIfReady()
+                if (!isConnected.value) return@launch
 
                 if (sess.audioStream != null && info.audioCodec != 0) {
                     android.util.Log.i("StreamActivity", "Starting audio: codec=0x${info.audioCodec.toString(16)}")
-                    audioPlayer = AudioPlayer(sess.audioStream, info.audioCodec)
-                    audioJob = launch(Dispatchers.IO) { audioPlayer!!.start() }
+                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamResumed }
+                    audioPlayer = player
+                    audioJob = launch(Dispatchers.IO) { player.start() }
                 } else {
                     android.util.Log.w("StreamActivity", "Audio skipped: stream=${sess.audioStream != null} codec=0x${info.audioCodec.toString(16)}")
                 }
 
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 android.util.Log.e("StreamActivity", "TCP connection failed", e)
                 errorText.value   = e.message ?: "Unknown error"
                 statusText.value  = "Failed"
@@ -169,8 +193,8 @@ class StreamActivity : ComponentActivity() {
     }
 
     private fun connectUsbIfReady(device: UsbDevice) {
-        if (surface == null) return
-        lifecycleScope.launch {
+        if (surface == null || isConnected.value || connectionJob?.isActive == true) return
+        connectionJob = lifecycleScope.launch {
             try {
                 statusText.value = "Connecting via USB…"
                 val usbManager = getSystemService(USB_SERVICE) as UsbManager
@@ -198,23 +222,26 @@ class StreamActivity : ComponentActivity() {
                     height  = info.height,
                 )
 
+                videoAspectRatio.floatValue = info.width.toFloat().coerceAtLeast(1f) / info.height.coerceAtLeast(1)
                 statusText.value  = "Streaming ${info.name} (USB)"
                 isConnected.value = true
 
-                decodeJob = launch(Dispatchers.IO) {
-                    val s = surface ?: return@launch
-                    videoDecoder!!.start(s)
-                }
+                val decoder = checkNotNull(videoDecoder)
+                decodeJob = launch(Dispatchers.IO) { decoder.start() }
+                restoreVideoIfReady()
+                if (!isConnected.value) return@launch
 
                 if (sess.audioStream != null && info.audioCodec != 0) {
                     android.util.Log.i("StreamActivity", "Starting audio (USB): codec=0x${info.audioCodec.toString(16)}")
-                    audioPlayer = AudioPlayer(sess.audioStream, info.audioCodec)
-                    audioJob = launch(Dispatchers.IO) { audioPlayer!!.start() }
+                    val player = AudioPlayer(sess.audioStream, info.audioCodec).also { it.paused = !streamResumed }
+                    audioPlayer = player
+                    audioJob = launch(Dispatchers.IO) { player.start() }
                 } else {
                     android.util.Log.w("StreamActivity", "Audio skipped: stream=${sess.audioStream != null} codec=0x${info.audioCodec.toString(16)}")
                 }
 
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 android.util.Log.e("StreamActivity", "USB connection failed", e)
                 errorText.value   = e.message ?: "USB connection error"
                 statusText.value  = "Failed"
@@ -223,7 +250,27 @@ class StreamActivity : ComponentActivity() {
         }
     }
 
+    private fun restoreVideoIfReady() {
+        if (!streamResumed || !isConnected.value) return
+        val target = surface?.takeIf { it.isValid } ?: return
+        val decoder = videoDecoder ?: return
+        try {
+            if (decoder.restartCodec(target)) {
+                val sender = controlSender
+                lifecycleScope.launch(Dispatchers.IO) { sender?.sendResetVideo() }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("StreamActivity", "Unable to restore video", e)
+            errorText.value = "Unable to restore video: ${e.message ?: "decoder error"}"
+            statusText.value = "Failed"
+            isConnected.value = false
+            disconnectAll()
+        }
+    }
+
     private fun disconnectAll() {
+        connectionJob?.cancel()
+        connectionJob = null
         decodeJob?.cancel()
         audioJob?.cancel()
         videoDecoder?.stop()
@@ -238,15 +285,17 @@ class StreamActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        super.onPause()
-        // Release the video codec before the surface is destroyed by the system
+        streamResumed = false
         videoDecoder?.releaseCodec()
         audioPlayer?.pauseAudio()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        // Audio resumes here; video codec restarts in onSurfaceReady
+        streamResumed = true
+        // Android may retain the surface across a pause, so surfaceCreated is not sufficient.
+        restoreVideoIfReady()
         audioPlayer?.resumeAudio()
     }
 
@@ -263,17 +312,25 @@ private fun StreamScreen(
     statusText: String,
     errorText: String?,
     isConnected: Boolean,
+    videoAspectRatio: Float,
     onSurfaceReady:     (Surface) -> Unit,
     onSurfaceDestroyed: () -> Unit,
     onTouchEvent:  (MotionEvent, Int, Int) -> Unit,
     onScrollEvent: (MotionEvent, Int, Int) -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-
-        // ── SurfaceView for video output ────────────────────────────────────
+    var controlsVisible by remember { mutableStateOf(false) }
+    // Relative coordinates keep the button within bounds after rotation or window resizing.
+    var controlsButtonPosition by remember { mutableStateOf(Offset(1f, 0f)) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val compactControls = maxWidth < 480.dp
+        val videoModifier = if (maxWidth / maxHeight > videoAspectRatio) {
+            Modifier.fillMaxHeight().aspectRatio(videoAspectRatio)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(videoAspectRatio)
+        }
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = videoModifier.align(Alignment.Center),
             factory  = { ctx ->
                 SurfaceView(ctx).apply {
                     layoutParams = FrameLayout.LayoutParams(
@@ -298,55 +355,112 @@ private fun StreamScreen(
             },
         )
 
-        // ── Status / error overlay ──────────────────────────────────────────
         if (!isConnected) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color    = MaterialTheme.colorScheme.background,
-            ) {
-                Column(
-                    modifier              = Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement   = Arrangement.Center,
-                    horizontalAlignment   = Alignment.CenterHorizontally,
-                ) {
-                    if (errorText != null) {
-                        Text(
-                            text  = "Connection failed",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text  = errorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                        Button(onClick = onDisconnect) { Text("Go Back") }
-                    } else {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text(text = statusText)
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        ConsoleSectionLabel("REMOTE DISPLAY / SESSION")
+                        if (errorText != null) {
+                            ConsoleEmptyState("disconnect", "Unable to start stream",
+                                "Check the device connection and try again.")
+                            ConsoleNotice(errorText, isError = true)
+                        } else {
+                            ConsoleEmptyState("screen", "Preparing your display",
+                                "Video, audio and touch controls will be available once the session connects.")
+                            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                            Text(statusText, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = onDisconnect) {
+                            SvgIcon("arrow-left", null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (errorText != null) "Back to devices" else "Cancel connection")
+                        }
                     }
                 }
             }
         }
 
-        // ── Top control bar when connected ──────────────────────────────────
         if (isConnected) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onDisconnect,
-                    colors  = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.5f),
-                        contentColor   = Color.White,
-                    ),
+            if (controlsVisible) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopCenter).safeDrawingPadding()
+                        .padding(12.dp).widthIn(max = 800.dp).fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 ) {
-                    Text("✕  Disconnect")
+                    Row(
+                        Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SvgIcon("screen", null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            ConsoleSectionLabel("LIVE SESSION")
+                            Text(statusText, style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (compactControls) {
+                            IconButton(onClick = onDisconnect) {
+                                SvgIcon("disconnect", "Disconnect stream", tint = MaterialTheme.colorScheme.error)
+                            }
+                        } else {
+                            TextButton(onClick = onDisconnect) {
+                                SvgIcon("disconnect", null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Disconnect")
+                            }
+                        }
+                        IconButton(onClick = { controlsVisible = false }) {
+                            SvgIcon("close", "Hide stream controls")
+                        }
+                    }
+                }
+            } else {
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),
+                    contentAlignment = AbsoluteAlignment.TopLeft,
+                ) {
+                    val density = LocalDensity.current
+                    val buttonSize = 48.dp
+                    val maxDragX = with(density) { (maxWidth - buttonSize).coerceAtLeast(0.dp).toPx() }
+                    val maxDragY = with(density) { (maxHeight - buttonSize).coerceAtLeast(0.dp).toPx() }
+                    FilledIconButton(
+                        onClick = { controlsVisible = true },
+                        modifier = Modifier
+                            .absoluteOffset {
+                                IntOffset(
+                                    (controlsButtonPosition.x * maxDragX).roundToInt(),
+                                    (controlsButtonPosition.y * maxDragY).roundToInt(),
+                                )
+                            }
+                            .size(buttonSize)
+                            .pointerInput(maxDragX, maxDragY) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    controlsButtonPosition = Offset(
+                                        if (maxDragX > 0f) {
+                                            (controlsButtonPosition.x + dragAmount.x / maxDragX).coerceIn(0f, 1f)
+                                        } else controlsButtonPosition.x,
+                                        if (maxDragY > 0f) {
+                                            (controlsButtonPosition.y + dragAmount.y / maxDragY).coerceIn(0f, 1f)
+                                        } else controlsButtonPosition.y,
+                                    )
+                                }
+                            },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    ) {
+                        SvgIcon("settings", "Show stream controls; drag to move")
+                    }
                 }
             }
         }

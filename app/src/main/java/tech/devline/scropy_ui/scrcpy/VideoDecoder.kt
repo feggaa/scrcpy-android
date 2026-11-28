@@ -36,30 +36,31 @@ class VideoDecoder(
 
     private var codec: MediaCodec? = null
     private val codecLock = Object()
-    private var mimeType: String? = null
+    private var codecSurface: Surface? = null
+    private var stopped = false
+    private val mimeType = when (codecId) {
+        ScrcpyProtocol.CODEC_H264 -> MediaFormat.MIMETYPE_VIDEO_AVC
+        ScrcpyProtocol.CODEC_H265 -> MediaFormat.MIMETYPE_VIDEO_HEVC
+        ScrcpyProtocol.CODEC_AV1 -> "video/av01"
+        else -> null
+    }
 
     /** Cached config packet (SPS/PPS) to re-feed after codec restart. */
     private var lastConfigData: ByteArray? = null
 
     /**
-     * Start decoding and rendering to [surface].
-     * This suspends (blocks the IO dispatcher) until the stream closes or
-     * [stop] is called.
+     * Read the stream until it closes or [stop] is called. [restartCodec] attaches
+     * rendering independently; while detached, keep draining and caching config.
      */
-    suspend fun start(surface: Surface) = withContext(Dispatchers.IO) {
-        mimeType = when (codecId) {
-            ScrcpyProtocol.CODEC_H264 -> MediaFormat.MIMETYPE_VIDEO_AVC
-            ScrcpyProtocol.CODEC_H265 -> MediaFormat.MIMETYPE_VIDEO_HEVC
-            ScrcpyProtocol.CODEC_AV1  -> "video/av01"
-            else -> {
-                Log.e(TAG, "Unsupported video codec 0x${codecId.toString(16)}")
-                return@withContext
-            }
+    suspend fun start() = withContext(Dispatchers.IO) {
+        if (mimeType == null) {
+            Log.e(TAG, "Unsupported video codec 0x${codecId.toString(16)}")
+            return@withContext
         }
-
-        synchronized(codecLock) { configureCodec(surface) }
-
-        isRunning = true
+        synchronized(codecLock) {
+            if (stopped || isRunning) return@withContext
+            isRunning = true
+        }
         val dis = DataInputStream(stream.inputStream)
 
         try {
@@ -77,17 +78,15 @@ class VideoDecoder(
                 val data     = ByteArray(dataSize)
                 dis.readFully(data)
 
-                if (isConfig) lastConfigData = data.clone()
-
                 synchronized(codecLock) {
+                    if (isConfig) lastConfigData = data.clone()
                     val mc = codec ?: return@synchronized // no codec → discard
                     try {
                         feedToCodec(mc, data, pts, isConfig)
                         drainCodec(mc)
                     } catch (e: IllegalStateException) {
                         Log.w(TAG, "Codec error (surface destroyed?), releasing codec", e)
-                        runCatching { mc.stop(); mc.release() }
-                        codec = null
+                        releaseCodec()
                     }
                 }
             }
@@ -96,10 +95,10 @@ class VideoDecoder(
         } catch (e: Exception) {
             Log.e(TAG, "Video decode error", e)
         } finally {
-            isRunning = false
             synchronized(codecLock) {
-                runCatching { codec?.stop(); codec?.release() }
-                codec = null
+                isRunning = false
+                stopped = true
+                releaseCodec()
             }
         }
     }
@@ -109,44 +108,53 @@ class VideoDecoder(
         synchronized(codecLock) {
             codec?.let { mc ->
                 Log.d(TAG, "Releasing codec")
-                runCatching { mc.stop(); mc.release() }
-                codec = null
+                runCatching { mc.stop() }
+                runCatching { mc.release() }
             }
+            codec = null
+            codecSurface = null
         }
     }
 
-    /** Reconfigure and start the codec with a new surface. */
-    fun restartCodec(surface: Surface) {
-        synchronized(codecLock) {
-            codec?.let { mc ->
-                runCatching { mc.stop(); mc.release() }
-                codec = null
-            }
+    /** Attach rendering, returning true only when a codec was created. */
+    fun restartCodec(surface: Surface): Boolean = synchronized(codecLock) {
+        if (stopped || !surface.isValid) return@synchronized false
+        if (codec != null && codecSurface === surface) return@synchronized false
+        releaseCodec()
+        try {
             configureCodec(surface)
-            // Re-feed cached config (SPS/PPS) so decoder is ready for next keyframe
+            // Re-feed cached config (SPS/PPS) so decoder is ready for the next keyframe.
             lastConfigData?.let { cfg ->
-                val mc = codec ?: return@let
-                feedToCodec(mc, cfg, 0L, isConfig = true)
+                feedToCodec(checkNotNull(codec), cfg, 0L, isConfig = true)
                 Log.d(TAG, "Re-fed config packet (${cfg.size} bytes)")
             }
-            Log.d(TAG, "Codec restarted with new surface")
+            codecSurface = surface
+            Log.d(TAG, "Codec attached to surface")
+            true
+        } catch (e: Exception) {
+            releaseCodec()
+            throw e
         }
     }
 
     fun stop() {
-        isRunning = false
+        synchronized(codecLock) {
+            stopped = true
+            isRunning = false
+            releaseCodec()
+        }
         runCatching { stream.close() }
     }
 
     // ─── Private helpers ─────────────────────────────────────────────────────
 
     private fun configureCodec(surface: Surface) {
-        val mime = mimeType ?: return
+        val mime = mimeType ?: throw IOException("Unsupported video codec 0x${codecId.toString(16)}")
         val format = MediaFormat.createVideoFormat(mime, width, height)
-        codec = MediaCodec.createDecoderByType(mime).also { mc ->
-            mc.configure(format, surface, null, 0)
-            mc.start()
-        }
+        val mc = MediaCodec.createDecoderByType(mime)
+        codec = mc
+        mc.configure(format, surface, null, 0)
+        mc.start()
     }
 
     private fun feedToCodec(mc: MediaCodec, data: ByteArray, pts: Long, isConfig: Boolean) {

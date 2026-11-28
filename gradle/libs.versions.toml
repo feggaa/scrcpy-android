@@ -9,10 +9,14 @@ lifecycleRuntimeKtx = "2.10.0"
 activityCompose = "1.12.4"
 composeBom = "2025.01.01"
 graphicsPath = "1.1.0"
+androidSvg = "1.4"
+webkit = "1.12.1"
 koroutines = "1.9.0"
 lifecycleViewmodel = "2.10.0"
 
 [libraries]
+androidsvg = { group = "com.caverock", name = "androidsvg-aar", version.ref = "androidSvg" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

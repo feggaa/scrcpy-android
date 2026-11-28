@@ -18,18 +18,19 @@ An Android-to-Android scrcpy client. Control and mirror any Android device from 
 - **ADB over WiFi** — connect wirelessly using Android's Wireless Debugging (pairing code or direct IP)
 - **ADB over USB** — connect via USB OTG cable (no PC needed)
 - **Screen mirroring** — live stream the remote device's screen
-- **Shell terminal** — interactive ADB shell directly on the device
+- **Interactive terminal** — offline xterm.js emulator backed by a persistent ADB shell-v2 PTY, with ANSI colors, cursor control, scrollback, and interactive command input
+- **File Manager** — browse remote files, upload and download files, and view transfer history
 - **Device list** — save and manage multiple devices with screenshots and metadata
 - **mDNS discovery** — auto-detect nearby devices advertising ADB over WiFi
 - **Device info** — shows model name and Android version per saved device
 - **Self-connection** — connect the device to itself (great for Samsung DeX and desktop mode use cases)
+- **Adaptive developer console** — dark-only interface with teal accents, scalable SVG icons, and layouts that adapt to phones, tablets, landscape, split-screen, and Samsung DeX
 
 ---
 
 ## Upcoming Features
 
 - **App Management** — browse, install, and uninstall apps on the connected device
-- **File Manager** — explore the device file system, upload and download files
 - **Copy & Paste** — sync clipboard between devices
 
 ---
@@ -87,6 +88,38 @@ You can connect a device **to itself** — useful when running Scropy in Samsung
 
 ---
 
+## File Transfers
+
+Use the **Files** tab to upload a selected local file or download a remote file. Starting a transfer opens **Transfers** automatically; uploads and downloads belong to the connected workspace and continue when switching between Shell, Files, and Transfers. Keep the workspace open and connected until they finish; transfers are not resumable background jobs after leaving the workspace or restarting the app.
+
+Uploads use the file provider's display name, including its extension, rather than its document ID. If no usable name is supplied, Scropy generates a name and adds an extension from the reported MIME type when available. Transfers and directory listing encode remote paths as UTF-8 with byte-based protocol lengths, including Arabic and other non-ASCII filenames.
+
+Transfer progress is based on payload bytes written, with UI updates sampled about every 100 ms. Known-size transfers show bytes transferred, total size, and percentage; unknown-size transfers show the byte count with an indeterminate bar. Reaching 100% does not itself mean success: **Finishing…** remains visible while the transfer completes its final I/O and protocol response. Completed transfers display the actual byte count, and failures retain the last reported count.
+
+For each download, Android's **Save as** picker lets you choose a destination and edit the suggested filename. Available locations depend on your installed document providers and Android's storage restrictions; Downloads, other writable folders, and supported external or cloud storage can be offered. The transfer starts only after you confirm the destination; cancelling the picker does not create a transfer. Existing downloads in Scropy's app-specific folder are not moved.
+
+## Interactive Terminal
+
+The **Shell** tab opens one persistent remote shell rather than launching a new command for every submission. Its working directory, environment variables, and shell history remain available while the workspace stays open, including when switching to **Files** or **Transfers**. The terminal uses a real PTY with ANSI rendering and reports window-size changes to the remote shell when the keyboard, orientation, or window size changes.
+
+- Type directly into the terminal using the on-screen or hardware keyboard. The scrollable extra-key row includes Esc, Tab, Enter, arrow keys, Ctrl+C/D/Z/L/R, Home/End, and Page Up/Down.
+- Use the **Terminal tools** menu to copy selected text, select all output, paste with a confirmation preview, adjust text size, or clear scrollback. Up to 5,000 lines of scrollback are retained; clearing scrollback does not restart the shell.
+- Interactive programs can use cursor movement and alternate-screen mode, but must already be installed on the **target device**. Scropy does not install Linux tools or change the permissions granted to the ADB shell.
+- The shell closes on disconnect or when leaving the workspace. After `exit`, reconnect the workspace to open another shell. Sessions are not restored after process termination or device disconnection.
+- Keyboard controls become available once the remote PTY is ready. If startup takes longer than 30 seconds, the workspace reports whether the terminal page or remote shell failed to become ready; reconnect to retry.
+
+An enabled, up-to-date **Android System WebView** with AndroidX WebKit web-message-listener support is required. The xterm.js scripts and styles are bundled inside the APK: no CDN or internet access is needed for rendering. The page cannot navigate to external sites, and remote escape sequences cannot access the Android clipboard. Pasting requires a user action and confirmation, with a limit of 16,384 characters per paste.
+
+## Interface and Window Sizes
+
+The app uses a consistent dark developer-console theme, independent of the device's light/dark setting. Device cards form a responsive grid on wider windows; connection forms stay width-constrained and scroll when space is limited. File rows expose additional metadata on wide screens, and file dialogs remain scrollable with the keyboard open. The terminal viewport accounts for keyboard insets and adjusts its remote PTY dimensions to the available space.
+
+Both activities support resizing and rotation without recreating active sessions for these configuration changes. The stream viewport preserves the remote device's reported aspect ratio. Its control bar starts hidden; tap the floating controls button to reveal it and the close button to hide it again. The button starts at the top-right and can be dragged within the screen's safe area. Its position is retained while opening and hiding the bar during the session and adapts to rotation or window resizing; the expanded bar remains fixed at the top.
+
+When you temporarily switch to another app, video rendering and audio playback pause while the stream connection stays open. Returning restores the decoder on the retained or recreated surface and requests fresh video; it does not depend solely on Android recreating the surface. A lost connection or an app process terminated by Android still requires a new session.
+
+Interface icons are original SVG assets in `app/src/main/assets/icons`, rendered locally with AndroidSVG through the shared `SvgIcon` Compose component. They remain vector-based at different display densities and do not require a network connection. Shared colors, typography, and components live under `app/src/main/java/tech/devline/scropy_ui/ui`.
+
 ## Building from Source
 
 ```bash
@@ -99,6 +132,17 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 Requires an Android Studio version compatible with Android Gradle Plugin 8.9.1, or JDK 17 and the Android SDK (API 36), plus CMake and Android NDK 28.2.13676358.
 
 The NDK version is pinned so native ADB pairing libraries are built with 16 KB page-size support. A dependency constraint selects AndroidX Graphics Path 1.1.0 or newer instead of Compose's older transitive native library. Keep both requirements when updating dependencies; suppressing Android's compatibility warning does not fix native library alignment.
+
+### Refreshing bundled terminal assets
+
+Normal Gradle builds use the vendored assets and do **not** require Node.js or npm. When updating the terminal dependencies, use the pinned manifest and lockfile in `terminal/`:
+
+```bash
+npm --prefix terminal ci --ignore-scripts --no-audit --no-fund
+npm --prefix terminal run sync-assets
+```
+
+The sync script copies xterm.js **6.0.0**, the fit addon **0.11.0**, their distribution styles/scripts, and their MIT licenses into `app/src/main/assets/terminal/vendor/`. Include the updated lockfile and vendored files when changing versions; retain both license files.
 
 ---
 
@@ -116,4 +160,5 @@ This app is intended for **development and testing purposes only**.
 ## Credits
 
 - Original **scrcpy** desktop tool: [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy)
+- Terminal emulator: **[xterm.js](https://github.com/xtermjs/xterm.js)** and its fit addon (MIT licensed; licenses bundled with the assets)
 - Android client developed by **[Rabi3](https://github.com/feggaa)**
