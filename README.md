@@ -155,9 +155,18 @@ The sync script copies xterm.js **6.0.0**, the fit addon **0.11.0**, their distr
 
 ## Privacy Policy
 
-Read the [published privacy policy](https://feggaa.github.io/scrcpy-android/privacy-policy.html) or its [HTML source](docs/privacy-policy.html). Privacy contact: [laid.feggaa@gmail.com](mailto:laid.feggaa@gmail.com).
+The [privacy policy HTML](docs/privacy-policy.html) describes the app's data handling. Privacy contact: [laid.feggaa@gmail.com](mailto:laid.feggaa@gmail.com). After a successful deployment, the policy is available at [https://feggaa.github.io/scrcpy-android/privacy-policy.html](https://feggaa.github.io/scrcpy-android/privacy-policy.html).
 
-The public site is served from the dedicated `gh-pages` branch, separately from the Android source branches. When changing `docs/privacy-policy.html`, also publish the updated file as `privacy-policy.html` on `gh-pages`; local edits alone do not update the live policy.
+### Publishing with GitHub Pages
+
+The [Pages workflow](.github/workflows/pages.yml) publishes only `docs/` from the `v2` branch. It explicitly disables submodule checkout, so the unrelated BoringSSL submodule cannot block this static-site deployment. It does not build the Android app or run Jekyll, and no `gh-pages` branch is needed.
+
+1. In **Repository Settings → Pages → Build and deployment → Source**, select **GitHub Actions**, not **Deploy from a branch**.
+2. Commit and push the workflow and policy files to `v2`.
+3. In **Actions → Deploy privacy policy to GitHub Pages**, wait for deployment to succeed. If the files were already pushed before switching the Pages source, select **Run workflow** and choose `v2`.
+4. Open the policy URL above. The site root may return 404 because the published folder contains the policy page rather than an `index.html` homepage.
+
+Later pushes to `v2` that change `docs/` or the Pages workflow redeploy automatically. Local edits alone do not update the hosted policy. If environment protection blocks deployment, ensure the `github-pages` environment permits deployments from `v2`.
 
 ## Legal & Disclaimer
 
