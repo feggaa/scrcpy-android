@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Scrcpy Android connects your Android devices over WiFi or USB OTG. Mirror screens, use picture-in-picture, open an interactive terminal, and transfer files without a PC.">
+  <meta name="theme-color" content="#0b1416">
+  <meta property="og:title" content="Scrcpy Android — Your devices. One workspace.">
+  <meta property="og:description" content="Android-to-Android screen mirroring, interactive terminal, and file transfers over WiFi or USB OTG. No PC required.">
+  <meta property="og:type" content="website">
+  <title>Scrcpy Android — Your devices. One workspace.</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1416;
+      --panel: #122024;
+      --text: #edf6f3;
+      --muted: #adc2bd;
+      --accent: #7ce9cd;
+      --line: #2c4447;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.65; }
+    a { color: var(--accent); text-underline-offset: .22em; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; border-radius: 4px; }
+    .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+    .skip { position: absolute; left: 16px; top: -100px; z-index: 2; background: var(--panel); padding: 12px; }
+    .skip:focus { top: 16px; }
+    .site-header { border-bottom: 1px solid var(--line); }
+    .nav { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-block: 22px; flex-wrap: wrap; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; font-size: 1.15rem; font-weight: 750; letter-spacing: -.03em; }
+    .mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--accent); color: var(--bg); font-family: ui-monospace, monospace; font-size: 1rem; letter-spacing: -.1em; }
+    nav { display: flex; gap: 24px; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
+    nav a:hover { color: var(--accent); }
+    .hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; align-items: center; padding-block: 88px 72px; }
+    .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; font-weight: 700; margin: 0 0 20px; }
+    h1, h2, h3 { line-height: 1.15; letter-spacing: -.035em; }
+    h1 { font-size: clamp(2.7rem, 5.6vw, 4.7rem); margin: 0 0 24px; }
+    h1 span { color: var(--accent); }
+    h2 { font-size: clamp(1.9rem, 3.7vw, 2.7rem); margin: 0 0 18px; }
+    h3 { font-size: 1.15rem; margin: 0 0 12px; }
+    p { margin: 0 0 16px; }
+    .lead { color: var(--muted); font-size: 1.1rem; max-width: 58ch; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-block: 28px 22px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); text-decoration: none; font-size: .93rem; font-weight: 650; }
+    .button:hover { background: #203337; }
+    .button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    .button.primary:hover { background: #adf4e1; }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+    .tags li { border: 1px solid var(--line); border-radius: 30px; padding: 5px 12px; color: var(--muted); font-size: .75rem; }
+    .preview { margin: 0; min-width: 0; }
+    .console { padding: 22px; border: 1px solid #3a5b5b; border-radius: 20px; background: linear-gradient(145deg, #1b3236, #101c20); box-shadow: 0 24px 80px #0005; }
+    .console-header { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-family: ui-monospace, monospace; font-size: .72rem; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+    .status { color: var(--accent); }
+    .device-pair { display: flex; align-items: center; justify-content: center; gap: 18px; padding-block: 28px; }
+    .phone { width: 108px; height: 170px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; border: 2px solid #4c6968; border-radius: 20px; background: #0c191c; }
+    .phone.target { border-color: var(--accent); }
+    .phone-top { width: 26px; height: 4px; border-radius: 8px; background: #4c6968; margin-inline: auto; }
+    .screen-art { height: 76px; border-radius: 8px; background: linear-gradient(135deg, #7ce9cd 0%, #296d68 55%, #15343d 100%); }
+    .phone small { color: var(--muted); font-size: .65rem; text-align: center; }
+    .connection { color: var(--accent); font-size: 1.5rem; }
+    .terminal { background: #091214; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+    .terminal-label { color: var(--muted); font-family: ui-monospace, monospace; font-size: .65rem; letter-spacing: .12em; margin-bottom: 10px; }
+    .terminal pre { margin: 0; color: var(--accent); font: .8rem/1.9 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .terminal .output { color: var(--muted); }
+    figcaption { color: var(--muted); font-size: .72rem; margin-top: 12px; text-align: center; }
+    section { padding-block: 64px; border-top: 1px solid var(--line); scroll-margin-top: 24px; }
+    .section-intro { max-width: 650px; margin-bottom: 32px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .card { padding: 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .card p { color: var(--muted); font-size: .93rem; margin-bottom: 0; }
+    .card-number { color: var(--accent); font-family: ui-monospace, monospace; font-size: .75rem; margin-bottom: 24px; display: block; }
+    .steps { list-style: none; padding: 0; margin: 28px 0; }
+    .note { color: var(--muted); border-left: 2px solid var(--accent); padding-left: 18px; font-size: .92rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+    .split p { color: var(--muted); }
+    details { border-bottom: 1px solid var(--line); padding: 18px 0; }
+    summary { cursor: pointer; font-weight: 600; }
+    details p { color: var(--muted); margin: 14px 0 0; }
+    .contact { overflow-wrap: anywhere; }
+    footer { border-top: 1px solid var(--line); padding-block: 28px; color: var(--muted); font-size: .8rem; }
+    .footer-row { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+    .footer-row p { margin: 0; }
+    @media (max-width: 850px) {
+      .hero { grid-template-columns: 1fr; gap: 36px; padding-block: 56px; }
+      .preview { width: min(100%, 480px); justify-self: center; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split { grid-template-columns: 1fr; gap: 28px; }
+    }
+    @media (max-width: 540px) {
+      .wrap { width: calc(100% - 32px); }
+      .grid { grid-template-columns: 1fr; }
+      .nav { gap: 16px; }
+      nav { gap: 18px; }
+      .card { padding: 22px; }
+      section { padding-block: 44px; }
+      .console { padding: 16px; }
+      .device-pair { gap: 12px; }
+      .phone { width: 94px; }
+      .actions .button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="./" aria-label="Scrcpy Android home"><span class="mark" aria-hidden="true">&gt;_</span> Scrcpy Android</a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#start">Get started</a>
+        <a href="privacy-policy.html">Privacy</a>
+        <a href="https://github.com/feggaa/scrcpy-android">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <div class="hero">
+      <div>
+        <p class="eyebrow">Android to Android · No PC required</p>
+        <h1>Your devices.<br><span>One workspace.</span></h1>
+        <p class="lead">Mirror a screen, open a real terminal, and move files between your Android devices. Connect over WiFi or USB OTG and keep your tools close at hand.</p>
+        <div class="actions">
+          <a class="button primary" href="#start">Get started <span aria-hidden="true">&nbsp;→</span></a>
+          <a class="button" href="https://youtu.be/UrtwvAFH8G4">Watch the demo ↗</a>
+        </div>
+        <ul class="tags" aria-label="Compatibility">
+          <li>Android 8.0+</li><li>WiFi &amp; USB OTG</li><li>Phones, tablets &amp; DeX</li>
+        </ul>
+      </div>
+      <figure class="preview">
+        <div class="console" aria-hidden="true">
+          <div class="console-header"><span>REMOTE WORKSPACE</span><span class="status">● ADB</span></div>
+          <div class="device-pair">
+            <div class="phone"><div class="phone-top"></div><div class="screen-art"></div><small>CONTROLLER</small></div>
+            <span class="connection">↔</span>
+            <div class="phone target"><div class="phone-top"></div><div class="screen-art"></div><small>REMOTE DEVICE</small></div>
+          </div>
+          <div class="terminal">
+            <div class="terminal-label">INTERACTIVE SHELL</div>
+            <pre>$ cd /sdcard/Download
+$ pwd
+<span class="output">/sdcard/Download</span>
+$ <span class="output">▌</span></pre>
+          </div>
+        </div>
+        <figcaption>Illustration of a device-to-device workspace, not a live session.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features" aria-labelledby="features-title">
+      <div class="section-intro">
+        <p class="eyebrow">A pocket-sized developer console</p>
+        <h2 id="features-title">More than a mirrored screen.</h2>
+        <p class="lead">A native Android client built around the things you actually do with a connected device.</p>
+      </div>
+      <div class="grid">
+        <article class="card"><span class="card-number">01 / STREAM</span><h3>See it. Control it.</h3><p>Mirror the remote display and send touch input back to your device. Reveal the stream controls when needed and drag the floating button out of the way.</p></article>
+        <article class="card"><span class="card-number">02 / MULTITASK</span><h3>Keep the stream in view.</h3><p>Press Home during a connected stream to enter picture-in-picture. Video and audio continue while the floating window is visible on supported devices.</p></article>
+        <article class="card"><span class="card-number">03 / TERMINAL</span><h3>A real interactive shell.</h3><p>A persistent ADB shell with an offline xterm.js terminal, ANSI colors, scrollback, and touch keys. Keep your working directory while switching workspace tabs.</p></article>
+        <article class="card"><span class="card-number">04 / FILES</span><h3>Move files your way.</h3><p>Browse remote folders, upload selected files, and choose where each download is saved. Follow byte-based progress in the Transfers tab.</p></article>
+        <article class="card"><span class="card-number">05 / CONNECT</span><h3>Wireless or wired.</h3><p>Connect using wireless debugging, a configured ADB network endpoint, or USB OTG. Save devices with their details and preview screenshots for next time.</p></article>
+        <article class="card"><span class="card-number">06 / ADAPT</span><h3>Room for your workflow.</h3><p>A dark developer-console interface that adapts to phones, tablets, landscape, split-screen, and Samsung DeX. Self-connection is supported too.</p></article>
+      </div>
+    </section>
+
+    <section id="start" aria-labelledby="start-title">
+      <div class="section-intro">
+        <p class="eyebrow">Make the connection</p>
+        <h2 id="start-title">Your next session starts here.</h2>
+        <p class="lead">Use Android 8.0 or newer on both devices. Enable Developer Options and the appropriate debugging mode on the device you want to control.</p>
+      </div>
+      <ol class="grid steps">
+        <li class="card"><span class="card-number">STEP 01</span><h3>Prepare your target.</h3><p>For WiFi, enable Wireless Debugging where supported and note its pairing or connection details. For USB, enable USB debugging and connect the devices with a suitable OTG cable.</p></li>
+        <li class="card"><span class="card-number">STEP 02</span><h3>Add the device.</h3><p>Open Scrcpy on the controller, tap <strong>+ New</strong>, and choose <strong>ADB over WiFi</strong> or <strong>ADB over USB</strong>. Enter connection details or select the USB device, then complete pairing or authorization.</p></li>
+        <li class="card"><span class="card-number">STEP 03</span><h3>Choose your workspace.</h3><p>Tap <strong>Stream</strong> to mirror the display, or open <strong>Shell</strong> for the terminal. Use <strong>Files</strong> and <strong>Transfers</strong> inside the connected workspace to manage files.</p></li>
+      </ol>
+      <p class="note">Only connect to devices you own or have explicit permission to access. Use a trusted network; legacy ADB TCP connections may be unencrypted. Wireless Debugging availability depends on the target device and Android version.</p>
+      <div class="actions"><a class="button primary" href="https://github.com/feggaa/scrcpy-android">Source code &amp; build instructions ↗</a></div>
+    </section>
+
+    <section aria-labelledby="privacy-title">
+      <div class="split">
+        <div>
+          <p class="eyebrow">Know where your data goes</p>
+          <h2 id="privacy-title">Your devices do the work.</h2>
+          <p>Sessions connect your devices directly over the network or USB, without a developer-operated relay. The app does not include advertising or analytics SDKs.</p>
+          <p>Device details, screenshots, authentication keys, and diagnostic logs can be stored locally. Android backups and document providers you choose may also process data.</p>
+          <a href="privacy-policy.html">Read the full privacy policy →</a>
+        </div>
+        <div>
+          <h3>A few things to know</h3>
+          <details><summary>Does picture-in-picture work on every device?</summary><p>It requires device support and Android's picture-in-picture permission for Scrcpy. Start a stream, then press Home. Tap the small window to reveal Android's controls and expand it again.</p></details>
+          <details><summary>Do transfers continue after I leave the app?</summary><p>Transfers continue when switching between workspace tabs. Keep the workspace open and connected until they finish; transfers are not resumable background jobs after leaving the workspace or restarting the app.</p></details>
+          <details><summary>Is this the official Genymobile app?</summary><p>No. This is an independent Android-to-Android client based on the <a href="https://github.com/Genymobile/scrcpy">original scrcpy project</a>. It is not affiliated with or endorsed by Genymobile.</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="about-title">
+      <p class="eyebrow">Built for Android workflows</p>
+      <h2 id="about-title">About the project</h2>
+      <p class="lead">Developed by <a href="https://github.com/feggaa">Rabi3 (feggaa)</a>, Scrcpy Android reimplements the scrcpy client natively for Android with a built-in ADB implementation. The interactive terminal uses bundled xterm.js assets, so it does not need a CDN to render.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/feggaa/scrcpy-android/issues">Report an issue ↗</a>
+        <a class="button" href="mailto:laid.feggaa@gmail.com">Contact the developer</a>
+      </div>
+      <p class="contact">Questions or privacy requests: <a href="mailto:laid.feggaa@gmail.com">laid.feggaa@gmail.com</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <p>Scrcpy Android · Developed by Rabi3</p>
+      <p><a href="privacy-policy.html">Privacy policy</a> · <a href="https://github.com/Genymobile/scrcpy">Original scrcpy project</a></p>
+    </div>
+  </footer>
+</body>
+</html>
