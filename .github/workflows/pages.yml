@@ -27,12 +27,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Check out policy source without submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: false
-          persist-credentials: false
-          sparse-checkout: docs
+      - name: Download policy source without Git checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$RUNNER_TEMP/pages-source.tar.gz"
+          gh api "repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" > "$archive"
+          tar --extract --gzip --file "$archive" --strip-components=1 --wildcards '*/docs/*'
+          rm "$archive"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
